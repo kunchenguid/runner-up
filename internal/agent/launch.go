@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/kunchenguid/runner-up/internal/config"
@@ -70,6 +71,13 @@ func (a *AgentRun) launch(hook, guard string) runnerLaunch {
 const dockerGuest = "/opt/runner-up"
 
 func (dockerProvider) launch(a *AgentRun) runnerLaunch {
+	return dockerLaunch(a, runtime.GOOS)
+}
+
+func dockerLaunch(a *AgentRun, goos string) runnerLaunch {
+	if goos != "linux" {
+		return a.launch(dockerGuest+"/fork-guard.sh", linuxGuestGuard)
+	}
 	return a.launch(dockerGuest+"/fork-guard.sh", ForkGuardHook(dockerGuest+"/runner-up"))
 }
 

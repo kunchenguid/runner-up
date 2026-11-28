@@ -144,6 +144,25 @@ func TestMachineAddTakesDockerPlacesOnAMac(t *testing.T) {
 	}
 }
 
+// The embedded guard also works when the setup selects a release, so machine
+// add and the setup check accept a Mac Docker place with that setting.
+func TestMacDockerPlaceWithReleaseLoads(t *testing.T) {
+	cfg := initialSetup(t)
+	cfg.Release = &config.Release{Version: "v1.2.3", SHA256: map[string]string{"darwin-arm64": strings.Repeat("a", 64)}}
+	pr := macProbe
+	pr.Docker = "ok"
+	if err := addMachine(cfg, config.Machine{Name: "mac"}, pr, placeOptions{Provider: config.ProviderDocker, Cores: 2, MemoryMB: 4096}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := config.SaveConfig(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.LoadConfig(path); err != nil {
+		t.Fatalf("setup check refused Mac Docker with a release: %v", err)
+	}
+}
+
 func TestMachineAddGivesAMacNoMoreTartPlacesThanMacOSRunsVMs(t *testing.T) {
 	mac := config.Machine{Name: "mac", SSH: []string{"you@mac"}}
 	const image = "ghcr.io/cirruslabs/macos-sequoia-base:latest"

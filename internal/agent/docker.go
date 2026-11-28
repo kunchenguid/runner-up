@@ -32,15 +32,8 @@ const dockerEntry = `read -r ` + registrationVar + ` && export ` + registrationV
 func (p dockerProvider) run(ctx context.Context, a *AgentRun, jit string, out io.Writer) error {
 	l := p.launch(a)
 	hook := filepath.Join(a.Dir(), "fork-guard.sh")
-	if l.Hook != "" {
-		if guard := dockerGuard(a.Self); guard != a.Self {
-			if fi, err := os.Stat(guard); err != nil || !fi.Mode().IsRegular() {
-				return fmt.Errorf("docker places off Linux run runner-up for Linux as the fork guard; put it at %s", guard)
-			}
-		}
-		if err := os.WriteFile(hook, []byte(l.Guard), 0o755); err != nil {
-			return err
-		}
+	if err := prepareDockerGuard(a, l, hook, runtime.GOOS); err != nil {
+		return err
 	}
 	cmd := exec.Command("docker", dockerArgs(a, l, hook)...)
 	cmd.Stdin = strings.NewReader(jit + "\n")
@@ -64,12 +57,36 @@ func (p dockerProvider) run(ctx context.Context, a *AgentRun, jit string, out io
 	return nil
 }
 
+// prepareDockerGuard writes the hook and, on a Mac, the embedded Linux guest
+// program. Both are mounted read-only and contain no registration.
+func prepareDockerGuard(a *AgentRun, l runnerLaunch, hook, goos string) error {
+	if l.Hook != "" {
+		if goos != "linux" {
+			guest, err := linuxGuest(runnerArch(), l)
+			if err != nil {
+				return err
+			}
+			if err := os.WriteFile(filepath.Join(a.Dir(), "guest.py"), []byte(guest), 0o644); err != nil {
+				return err
+			}
+		}
+		if err := os.WriteFile(hook, []byte(l.Guard), 0o755); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // dockerArgs run the place's container, with the fork guard's hook file,
 // written on the machine at hook, mounted where l names it. -i keeps the
 // container's standard input open: the registration arrives there, never in
 // docker's arguments or environment, so the container's settings (docker
 // inspect) never hold it.
 func dockerArgs(a *AgentRun, l runnerLaunch, hook string) []string {
+	return dockerArgsForOS(a, l, hook, runtime.GOOS)
+}
+
+func dockerArgsForOS(a *AgentRun, l runnerLaunch, hook, goos string) []string {
 	image := a.Image
 	if image == "" {
 		image = DefaultDockerImage
@@ -77,22 +94,16 @@ func dockerArgs(a *AgentRun, l runnerLaunch, hook string) []string {
 	args := []string{"run", "--rm", "-i", "--name", containerName(a.Place), "--label", "runner-up.place=" + a.Place,
 		"--cpus", strconv.Itoa(a.Cores), "--memory", strconv.Itoa(a.MemoryMB) + "m"}
 	if l.Hook != "" {
-		args = append(args, "-v", dockerGuard(a.Self)+":"+dockerGuest+"/runner-up:ro", "-v", hook+":"+l.Hook+":ro")
+		guard, target := a.Self, dockerGuest+"/runner-up"
+		if goos != "linux" {
+			guard, target = filepath.Join(a.Dir(), "guest.py"), dockerGuest+"/guest.py"
+		}
+		args = append(args, "-v", guard+":"+target+":ro", "-v", hook+":"+l.Hook+":ro")
 	}
 	for _, env := range l.Env {
 		args = append(args, "-e", env)
 	}
 	return append(args, "--entrypoint", "/bin/sh", image, "-c", dockerEntry, "runner-up", "/home/runner/run.sh")
-}
-
-// dockerGuard is the runner-up a container runs as its fork guard: this
-// program on Linux; elsewhere, such as Docker Desktop's Linux VM on a Mac, the
-// Linux build beside it, named as the release names it (runner-up-linux-arm64).
-func dockerGuard(self string) string {
-	if runtime.GOOS == "linux" {
-		return self
-	}
-	return filepath.Join(filepath.Dir(self), "runner-up-linux-"+runtime.GOARCH)
 }
 
 func (dockerProvider) clean(ctx context.Context, a *AgentRun) error {

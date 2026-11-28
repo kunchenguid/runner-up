@@ -291,13 +291,10 @@ On each machine (Linux on x86-64 or arm64, or a Mac), for the provider its
 places use:
 
 - **Docker places:** Docker, with the SSH user in the `docker` group.
-  On a Mac, Docker Desktop runs the containers in its Linux VM, and each
-  container runs the Linux build of runner-up as the fork guard: extract
-  `runner-up` from `runner-up-v<VERSION>-linux-<arch>.tar.gz` in the
-  [releases](https://github.com/kunchenguid/runner-up/releases), for the Mac's
-  architecture, and save it as `runner-up-linux-<arch>` beside the runner-up
-  program the agent runs. A setup that names a `release` is not yet supported
-  for docker places on a Mac.
+  On a Mac, Docker Desktop runs the containers in its Linux VM. Unless forks
+  are allowed, the image needs `/usr/bin/python3` for the fork guard, which
+  comes with the agent; no separate Linux runner-up binary is needed. Setups
+  that name a `release` work with Docker places on a Mac.
 - **KVM places:** `/dev/kvm` usable by the SSH user (the `kvm` group),
   `qemu-system-x86_64` or `qemu-system-aarch64`, `qemu-img`, and on arm64 the
   UEFI firmware (`qemu-efi-aarch64`). You also need a cloud image with
@@ -1073,8 +1070,10 @@ cannot read. It allows every other job from the repository itself. Set
 - **The runner image needs `/home/runner/run.sh` and `/bin/sh`.** Docker
   places use GitHub's runner image, `ghcr.io/actions/actions-runner`, by
   default. Another image must keep the runner at that path and a shell at
-  `/bin/sh`: the container's shell reads the registration from its standard
-  input and hands it to the runner, so `docker inspect` never shows it.
+  `/bin/sh`. On a Mac, it also needs `/usr/bin/python3` for the fork guard
+  unless forks are allowed. The container's shell reads the registration from
+  its standard input and hands it to the runner, so `docker inspect` never
+  shows it.
 - **KVM places can reach the machine's loopback.** A KVM place uses QEMU's
   user networking. Through it, a job can reach services the machine listens
   on at 127.0.0.1, at the address 10.0.2.2. Keep such services behind their
