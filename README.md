@@ -213,8 +213,8 @@ runner-up is young. Read this before you trust it with your jobs.
 - **Order rules** are proven by tests that replay GitHub's recorded scale set
   messages. Within one pool of one repository GitHub picks which job a runner
   takes, so the order there is only close (see [Order rules](#order-rules)).
-- **Experimental:** Hyper-V places, Apple container places, Windows account
-  places, [borrowing a virtual Mac](#borrowing-a-virtual-mac) and
+- **Experimental:** Docker places on a Mac, Hyper-V places, Apple container
+  places, Windows account places, [borrowing a virtual Mac](#borrowing-a-virtual-mac) and
   [draining places](#draining-places). They may still change between
   releases.
 
@@ -1065,8 +1065,11 @@ cannot read. It allows every other job from the repository itself. Set
 
 ## Trade-offs
 
-- **Docker places share the machine's kernel.** A job that escapes its
-  container reaches the machine. Use KVM places for code you trust less.
+- **Docker places share a kernel.** On Linux, they share the machine's
+  kernel; a job that escapes its container reaches the machine. On a Mac,
+  Docker Desktop runs them in one shared Linux VM. A container can reach
+  services listening on the Mac's 127.0.0.1 via `host.docker.internal`.
+  Use KVM places on Linux for code you trust less.
 - **The runner image needs `/home/runner/run.sh` and `/bin/sh`.** Docker
   places use GitHub's runner image, `ghcr.io/actions/actions-runner`, by
   default. Another image must keep the runner at that path and a shell at
