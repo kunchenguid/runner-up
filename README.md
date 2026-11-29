@@ -293,7 +293,10 @@ On each machine (Linux on x86-64 or arm64, or a Mac), for the provider its
 places use:
 
 - **Docker places:** Docker, with the SSH user in the `docker` group.
-  On a Mac, Docker Desktop runs the containers in its Linux VM. Unless forks
+  On a Mac, Docker Desktop runs the containers in its Linux VM, but
+  `machine add` sizes places from the Mac's own cores and memory, so set
+  `--places`, `--place-cores` and `--place-memory` to fit the VM's CPUs and
+  memory (`docker info` shows them). Unless forks
   are allowed, the image needs `/usr/bin/python3` for the fork guard, which
   comes with the agent; no separate Linux runner-up binary is needed. Setups
   that name a `release` work with Docker places on a Mac.
@@ -1070,6 +1073,12 @@ cannot read. It allows every other job from the repository itself. Set
   Docker Desktop runs them in one shared Linux VM. A container can reach
   services listening on the Mac's 127.0.0.1 via `host.docker.internal`.
   Use KVM places on Linux for code you trust less.
+- **Docker places on a Mac share the Docker Desktop VM's CPUs and memory.**
+  When places together ask for more than the VM has, jobs fail: on a 16 GB
+  Mac whose VM has 8 GB, `machine add` makes about three 4096 MB places, and
+  when they run at once the VM kills container processes partway through a
+  job; a place's cores above the VM's CPUs make `docker run` refuse to start.
+  Size places to the VM with `--places`, `--place-cores` and `--place-memory`.
 - **Docker places reach the machine's networks.** On Docker's default
   bridge, a job can reach the private addresses the machine reaches, such as
   its local network or a tailnet. To keep jobs off them, create a Docker

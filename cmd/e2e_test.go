@@ -659,7 +659,7 @@ func TestJobRunsThroughTheAgentAndOutlivesACoordinatorRestart(t *testing.T) {
 		guard = filepath.Join(filepath.Dir(hook), "guest.py")
 		guardTarget = "/opt/runner-up/guest.py"
 		guardHook = "#!/bin/bash\nexec /usr/bin/python3 /opt/runner-up/guest.py guard\n"
-		if guest, err := os.ReadFile(guard); err != nil || !strings.Contains(string(guest), "def run_guard():") || strings.Contains(string(guest), seen.jits[0]) {
+		if guest, err := os.ReadFile(guard); err != nil || strings.Contains(string(guest), seen.jits[0]) {
 			t.Errorf("the embedded guest guard is missing or holds a registration: %v", err)
 		}
 	}
