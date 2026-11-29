@@ -49,7 +49,9 @@ place's machine over SSH.
   fails to start rests a while too (see
   [When a place fails to start](#when-a-place-fails-to-start)).
 - **Sign-in.** The coordinator uses the GitHub command line's sign-in. It
-  stores no token: it asks `gh auth token` each time it opens a session.
+  stores no token: it asks `gh auth token` each time it opens a session and
+  each time it signs in to GitHub again, about hourly, so a token gh renews,
+  such as a GitHub App installation token, takes effect without a restart.
 
 ## Quick start
 
@@ -204,7 +206,8 @@ runner-up is young. Read this before you trust it with your jobs.
   places on a Mac, a job running on through a coordinator restart, and a
   crashed place's cleanup.
 - **Proven only in part:** Hyper-V places have run only a check's test jobs,
-  not yet anyone's daily work. Apple container places have run the runner
+  not yet anyone's daily work, and their Windows guests pass their tests on
+  Windows but have not yet run a real job. Apple container places have run the runner
   with a stand-in registration, not yet a real job. Account places on Windows pass their tests but
   have not yet run a real job. Changing the setup while the coordinator runs
   is proven by end-to-end tests with stand-ins for GitHub, ssh and Docker,
@@ -334,6 +337,28 @@ On each Windows machine (Windows 10, 11 or Server 2019 and later, x86-64):
   as a login would: set `RUNNER_TOOL_CACHE` there for tools you install in
   advance, as GitHub's Ubuntu images do.
 
+  A Hyper-V place set to a Windows guest (`"guest": "windows"`) boots a
+  Windows disk you build instead, and runs each job in that Windows's
+  desktop session, where the job can open windows. The disk is a generation
+  2 Windows of the machine's architecture, such as Windows 11, installed so
+  that it boots under Hyper-V's Microsoft Windows secure boot template
+  without a TPM, and set up so that:
+
+  - at every boot, Windows signs a standard account named `runner` in to its
+    desktop, with no lock screen, sleep or restart for updates on its own;
+  - at that sign-in, a task runs, as `runner` in that session,
+    `powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File X:\guest.ps1`,
+    where `X:` is the first CD drive whose root holds `guest.ps1`, once one
+    is there: runner-up's seed disc;
+  - `runner` may open the second serial port, `COM2`, and run
+    `shutdown.exe`.
+
+  The seed disc holds runner-up's guest program, which downloads and checks
+  the pinned runner for each job and turns the VM off after it, and the
+  agent's own `runner-up.exe`, which the fork guard runs. The disk needs no
+  runner. Windows keeps the partition size the disk has, whatever the
+  place's `diskGB`, so make it as large as the jobs need.
+
 runner-up installs itself on each Linux machine and Mac when you add it. A Windows
 machine needs one step first (see [Windows machines](#windows-machines)).
 
@@ -405,8 +430,16 @@ runner-up machine add pc --ssh ci@pc --provider hyperv \
 `machine add` notices the machine runs Windows. Account places run the jobs of
 a pool whose workflows expect Windows (`shell: pwsh`, Git Bash for
 `shell: bash` when Git for Windows is installed). Hyper-V places run Linux
-jobs. A Hyper-V place joins Hyper-V's Default Switch; set `--switch` for
-another.
+jobs, or Windows jobs in a fresh Windows virtual machine when the place sets
+`"guest": "windows"` in the setup file, on a Windows disk built as
+[What you need](#what-you-need) says:
+
+```json
+{"id": "pc-win-1", "provider": "hyperv", "guest": "windows", "pools": ["win11"],
+ "cores": 4, "memoryMB": 8192, "image": "C:\\runner-up\\win11.vhdx"}
+```
+
+A Hyper-V place joins Hyper-V's Default Switch; set `--switch` for another.
 
 ### Running as a service
 
@@ -474,8 +507,25 @@ picks them up again.
 
 ssh to a machine gives up after ten seconds without an answer
 (`ConnectTimeout=10`), unless the machine's own `ssh` options set
-`ConnectTimeout`. When a place's runner cannot reach its machine's agent,
-because SSH was refused, timed out or dropped, the machine rests. Its places
+`ConnectTimeout`.
+
+A job outlives a dropped connection. When SSH to a running place drops, as
+when the network between the coordinator and the machine goes down, or the
+machine's SSH server closes a connection whose keepalive went unanswered,
+the agent keeps the place and its job running and holds the runner's output.
+The place's runner keeps the place busy and tries to reconnect to the agent
+every few seconds, for as long as the drop lasts. Once it is back, it gets
+the held output and follows the job to its end; a job that ended during the
+drop keeps its result on the machine for ten minutes for it to collect.
+Until then, only GitHub saying the job finished frees the place: the
+coordinator stops the place's runner, as
+[When GitHub closes a job](#when-github-closes-a-job) says, and the next run
+of the same place stops whatever is left there. A machine that restarts
+loses its places' jobs all the same.
+
+When a place's runner cannot reach its machine's agent, because SSH was
+refused or timed out, or is stopped while the machine is out of reach, the
+machine rests. Its places
 take no job, so the coordinator acquires no job and registers no runner for
 them, and the job the runner was started for goes to another place, in line
 from where it was. Once a minute the coordinator asks the machine's agent its
@@ -528,6 +578,28 @@ minutes after the finish, and the place frees. GitHub gives a one-job runner
 no second job and takes nothing more from it for the finished one, so
 stopping it loses nothing.
 
+### When GitHub refuses a start
+
+GitHub refuses to hand out a job or register a runner while the sign-in has
+used up its API allowance, or makes requests too fast, and names how long to
+wait. Every scale set signs in the same way, so until that time the
+coordinator acquires no job and registers no runner for any of them. The job
+whose start GitHub refused waits again, in line from where it was, and no
+place rests for it. Once the time passes, the next placement starts it. The
+wait is at least a minute and at most an hour. Borrows call no GitHub and are
+not held.
+
+### When GitHub cannot find a repository
+
+A repository or organization that was renamed, moved or deleted answers not
+found to each of its sessions, and every try uses the sign-in's allowance,
+which every session and API read shares. So each not-found answer in a row
+doubles the pause before the next try, from 30 seconds to 16 minutes, and
+after the seventh, about half an hour in, the coordinator logs `GitHub cannot
+find this repository or organization; its session stops` and stops trying.
+The next applied setup change, such as one that names the new name, or a
+coordinator restart, tries it again. A session that opens ends the count.
+
 ## Setup file
 
 Besides what `init` and `machine add` write, you can set:
@@ -570,6 +642,7 @@ Each place may also set:
 | `poolImages` | none | another image for some of the place's pools, by pool label. A job of a named pool runs on that image, any other job on `image` |
 | `network` | Docker's default bridge | the Docker network a Docker place's containers join (`docker run --network`); create it on the machine first. Docker's `host` and `none` networks are refused. See [Trade-offs](#trade-offs) for keeping jobs off your local network |
 | `priority` | its machine's | the place's [priority level](#priority-levels) |
+| `guest` | `linux` | the system a Hyper-V place's disks run: `linux`, or `windows` for a Windows disk (see [What you need](#what-you-need)) |
 
 A place that serves several pools can run each on its own image. For example,
 the same Hyper-V places can run Ubuntu 24.04 and 26.04 jobs:
@@ -629,8 +702,9 @@ is read whole, the coordinator checks it as `check-config` does and applies
 it in place:
 
 - Repositories, organizations and pools the change adds get their scale set
-  sessions, and ones it removes have theirs closed. Every other session stays
-  open.
+  sessions, and ones it removes have theirs closed. A session stopped because
+  GitHub could not find its repository or organization is tried again. Every
+  other session stays open.
 - Machines, places, sizes, order rules and the other settings apply to the
   next job the coordinator places.
 - Running jobs run on, each with the setup and reservation it started with.
@@ -1014,8 +1088,9 @@ cannot read. It allows every other job from the repository itself. Set
   network as the machine does. Use host places only for jobs you trust as
   you trust yourself, and keep the fork guard on. A machine gets one host
   place by default.
-- **A tart clone sees runner-up.** A clone's job can read the runner-up
-  program used for resource readings and its fork guard. It holds no secret.
+- **A tart clone and a Windows guest see runner-up.** Their jobs can read
+  the runner-up program their fork guard runs, which a tart clone also uses
+  for resource readings. It holds no secret.
 - **Account places share the machine.** A job account is a standard account
   with no network access to private addresses, but it runs on the machine
   itself, beside its owner. Use Hyper-V places for code you trust less.
