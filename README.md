@@ -15,8 +15,8 @@ jobs wait in line for hosted runners, or burn a hole in your wallet.
 
 runner-up self-hosts GitHub Actions runners across your machines. Each job gets a 
 Docker container or KVM virtual machine on Linux, a fresh tart clone of a
-macOS image or a fresh Linux guest from Apple's container tool on a Mac, or a
-fresh Windows account or Hyper-V virtual machine on
+macOS image, a fresh Linux guest from Apple's container tool or (experimental)
+a Docker container on a Mac, or a fresh Windows account or Hyper-V virtual machine on
 Windows, which is removed when the job ends. A place can also run its jobs on
 the machine itself.
 
