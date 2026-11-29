@@ -49,7 +49,9 @@ place's machine over SSH.
   fails to start rests a while too (see
   [When a place fails to start](#when-a-place-fails-to-start)).
 - **Sign-in.** The coordinator uses the GitHub command line's sign-in. It
-  stores no token: it asks `gh auth token` each time it opens a session.
+  stores no token: it asks `gh auth token` each time it opens a session and
+  each time it signs in to GitHub again, about hourly, so a token gh renews,
+  such as a GitHub App installation token, takes effect without a restart.
 
 ## Quick start
 
@@ -642,6 +644,7 @@ Each place may also set:
 | `workFolder` | `_work` | where the runner keeps its jobs' work, relative to the runner's folder or absolute; GitHub's Ubuntu runners use `/home/runner/work` |
 | `toolCache` | see meaning | the runner's tool cache (`RUNNER_TOOL_CACHE`). A host place keeps it between jobs, in its folder under the agent's by default, so a tool such as `setup-node`'s Node is downloaded once. For a tart place, a folder inside the clone that the image was set up with; by default the runner's own, which every job starts without |
 | `poolImages` | none | another image for some of the place's pools, by pool label. A job of a named pool runs on that image, any other job on `image` |
+| `network` | Docker's default bridge | the Docker network a Docker place's containers join (`docker run --network`); create it on the machine first. Docker's `host` and `none` networks are refused. See [Trade-offs](#trade-offs) for keeping jobs off your local network |
 | `priority` | its machine's | the place's [priority level](#priority-levels) |
 | `guest` | `linux` | the system a Hyper-V place's disks run: `linux`, or `windows` for a Windows disk (see [What you need](#what-you-need)) |
 
@@ -1067,6 +1070,11 @@ cannot read. It allows every other job from the repository itself. Set
   Docker Desktop runs them in one shared Linux VM. A container can reach
   services listening on the Mac's 127.0.0.1 via `host.docker.internal`.
   Use KVM places on Linux for code you trust less.
+- **Docker places reach the machine's networks.** On Docker's default
+  bridge, a job can reach the private addresses the machine reaches, such as
+  its local network or a tailnet. To keep jobs off them, create a Docker
+  network for the places, have the machine's firewall drop traffic from that
+  network's bridge to those addresses, and name it as each place's `network`.
 - **The runner image needs `/home/runner/run.sh` and `/bin/sh`.** Docker
   places use GitHub's runner image, `ghcr.io/actions/actions-runner`, by
   default. Another image must keep the runner at that path and a shell at
