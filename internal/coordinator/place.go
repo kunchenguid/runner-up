@@ -227,6 +227,9 @@ func RunArgs(cfg *config.Config, p config.Place, pool string) []string {
 	if p.Guest == config.GuestWindows {
 		args = append(args, "--guest", p.Guest)
 	}
+	if p.Network != "" {
+		args = append(args, "--network", p.Network)
+	}
 	if p.ToolCache != "" {
 		args = append(args, "--tool-cache", p.ToolCache)
 	}
