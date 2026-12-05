@@ -1130,7 +1130,7 @@ cannot read. It allows every other job from the repository itself. Set
 - **Every place but a Docker place downloads the runner.** Each machine
   downloads the runner release once, checks it against a pinned checksum, and
   keeps it; a Hyper-V VM or an Apple container guest downloads and checks it
-  afresh for each job. The version is pinned (2.338.1), and runners never
+  afresh for each job. The version is pinned (2.338.2), and runners never
   update themselves.
 - **Host places are not fresh.** A host place runs its job as the SSH user,
   in a folder made for the job and removed after it, and ends every process
