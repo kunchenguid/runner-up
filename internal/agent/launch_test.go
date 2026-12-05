@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/kunchenguid/runner-up/internal/config"
+	"github.com/kunchenguid/runner-up/internal/testrun"
 )
 
 // Intent (AGENTS.md: "Every runner starts with the fork guard as its
@@ -123,5 +124,66 @@ func TestProbeAnswersForEveryProviderOfItsSystem(t *testing.T) {
 	os.Remove(tool)
 	if got := probe().Container; runtime.GOOS == "darwin" && !strings.HasPrefix(got, "Apple's container tool is not installed") {
 		t.Errorf("without the container tool the probe said %q", got)
+	}
+}
+
+// Docker mounts the native agent on Linux and the embedded guest program on a
+// Mac, always read-only. Allowing forks mounts neither guard nor hook.
+func TestDockerPlaceMountsItsForkGuard(t *testing.T) {
+	for _, goos := range []string{"linux", "darwin"} {
+		for _, allow := range []bool{false, true} {
+			a := &AgentRun{Place: "mini-1", Cores: 1, MemoryMB: 2048, AllowForks: allow, StateDir: t.TempDir(), Self: filepath.Join("opt", "bin", "runner-up")}
+			l := dockerLaunch(a, goos)
+			hook := filepath.Join(a.Dir(), "fork-guard.sh")
+			args := strings.Join(dockerArgsForOS(a, l, hook, goos), "\n")
+			guard := a.Self + ":" + dockerGuest + "/runner-up:ro"
+			expectedHook := ForkGuardHook(dockerGuest + "/runner-up")
+			if goos == "darwin" {
+				guard = filepath.Join(a.Dir(), "guest.py") + ":" + dockerGuest + "/guest.py:ro"
+				expectedHook = linuxGuestGuard
+			}
+			if strings.Contains(args, guard) == allow || strings.Contains(args, hook+":"+l.Hook+":ro") == allow {
+				t.Errorf("%s allow=%v: unexpected guard mounts: %s", goos, allow, args)
+			}
+			if !allow && l.Guard != expectedHook {
+				t.Errorf("%s hook = %q", goos, l.Guard)
+			}
+			if allow && (l.Hook != "" || l.Guard != "") {
+				t.Errorf("%s still has a hook", goos)
+			}
+		}
+	}
+}
+
+// The Mac Docker guard comes from the agent, works without a Linux binary
+// beside it, and refuses a fork while accepting a same-repository job.
+func TestMacDockerUsesEmbeddedGuard(t *testing.T) {
+	py := python(t)
+	a := &AgentRun{Place: "mini-1", Cores: 1, MemoryMB: 2048, StateDir: t.TempDir(), Self: filepath.Join(t.TempDir(), "runner-up")}
+	if err := os.MkdirAll(a.Dir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	hook := filepath.Join(a.Dir(), "fork-guard.sh")
+	l := dockerLaunch(a, "darwin")
+	if err := prepareDockerGuard(a, l, hook, "darwin"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(hook)
+	if err != nil || string(b) != linuxGuestGuard {
+		t.Fatalf("hook = %q, %v", b, err)
+	}
+	guest := filepath.Join(a.Dir(), "guest.py")
+	for _, tc := range []struct {
+		file    string
+		allowed bool
+	}{
+		{"pull-request-527-same-repo.json", true}, {"pull-request-521-fork.json", false}, {"garbage.txt", false},
+	} {
+		cmd := testrun.Command(t, py, "-I", guest, "guard")
+		cmd.Env = append(os.Environ(), "GITHUB_EVENT_PATH="+event(tc.file), "GITHUB_EVENT_NAME=pull_request")
+		out, err := cmd.CombinedOutput()
+		if (err == nil) != tc.allowed {
+			t.Errorf("%s: output %q, error %v", tc.file, out, err)
+		}
 	}
 }

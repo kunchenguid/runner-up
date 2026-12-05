@@ -15,8 +15,8 @@ jobs wait in line for hosted runners, or burn a hole in your wallet.
 
 runner-up self-hosts GitHub Actions runners across your machines. Each job gets a 
 Docker container or KVM virtual machine on Linux, a fresh tart clone of a
-macOS image or a fresh Linux guest from Apple's container tool on a Mac, or a
-fresh Windows account or Hyper-V virtual machine on
+macOS image, a fresh Linux guest from Apple's container tool or (experimental)
+a Docker container on a Mac, or a fresh Windows account or Hyper-V virtual machine on
 Windows, which is removed when the job ends. A place can also run its jobs on
 the machine itself.
 
@@ -67,8 +67,8 @@ https://raw.githubusercontent.com/kunchenguid/runner-up/main/README.md
 
 This machine is the coordinator. Ask me which repositories or organization
 to serve, each machine to run jobs on (its SSH address and the kind of
-places it should have: Docker, KVM or host on Linux; tart, Apple container
-or host on a Mac; account or Hyper-V on Windows), and a pool label for each
+places it should have: Docker, KVM or host on Linux; Docker, tart, Apple
+container or host on a Mac; account or Hyper-V on Windows), and a pool label for each
 kind of machine. A pool is the label workflows ask for in runs-on; separate
 pools keep a Linux job off a Mac or a Windows machine.
 
@@ -215,8 +215,8 @@ runner-up is young. Read this before you trust it with your jobs.
 - **Order rules** are proven by tests that replay GitHub's recorded scale set
   messages. Within one pool of one repository GitHub picks which job a runner
   takes, so the order there is only close (see [Order rules](#order-rules)).
-- **Experimental:** Hyper-V places, Apple container places, Windows account
-  places, [borrowing a virtual Mac](#borrowing-a-virtual-mac) and
+- **Experimental:** Docker places on a Mac, Hyper-V places, Apple container
+  places, Windows account places, [borrowing a virtual Mac](#borrowing-a-virtual-mac) and
   [draining places](#draining-places). They may still change between
   releases.
 
@@ -293,6 +293,13 @@ On each machine (Linux on x86-64 or arm64, or a Mac), for the provider its
 places use:
 
 - **Docker places:** Docker, with the SSH user in the `docker` group.
+  On a Mac, Docker Desktop runs the containers in its Linux VM, but
+  `machine add` sizes places from the Mac's own cores and memory, so set
+  `--places`, `--place-cores` and `--place-memory` to fit the VM's CPUs and
+  memory (`docker info` shows them). Unless forks
+  are allowed, the image needs `/usr/bin/python3` for the fork guard, which
+  comes with the agent; no separate Linux runner-up binary is needed. Setups
+  that name a `release` work with Docker places on a Mac.
 - **KVM places:** `/dev/kvm` usable by the SSH user (the `kvm` group),
   `qemu-system-x86_64` or `qemu-system-aarch64`, `qemu-img`, and on arm64 the
   UEFI firmware (`qemu-efi-aarch64`). You also need a cloud image with
@@ -368,8 +375,8 @@ machine needs one step first (see [Windows machines](#windows-machines)).
 `machine add` reaches the machine over SSH. It copies runner-up there (to
 `~/.local/bin`) when it is missing, reads the machine's cores and memory, and
 checks that its provider works: Docker by default on Linux, tart on a Mac, or
-the one `--provider` names (`docker`, `kvm`, `tart`, `host` or, on a Mac,
-`container` with `--image`). For Apple container places it checks that the
+the one `--provider` names (`docker`, `kvm` on Linux, `tart`, `host` or, on a
+Mac, `container` with `--image`). For Apple container places it checks that the
 container tool is installed and its service answers, but not the image; see
 [What you need](#what-you-need). It copies itself only to a
 machine of its own system and architecture; for another,
@@ -891,8 +898,9 @@ change its configured reservation through a reading.
 ## Macs
 
 A Mac's places are tart places, a fresh clone of a macOS image per job, Apple
-container places, a fresh Linux guest per job, or a host place that runs jobs
-on the Mac itself.
+container places, a fresh Linux guest per job, Docker places in Docker
+Desktop's Linux VM (see [What you need](#what-you-need)), or a host place that
+runs jobs on the Mac itself.
 
 For each job, a tart place's agent clones the place's image as
 `runner-up-PLACE`, sizes the clone to the job pool's cores and memory (or the
@@ -1111,8 +1119,17 @@ cannot read. It allows every other job from the repository itself. Set
 
 ## Trade-offs
 
-- **Docker places share the machine's kernel.** A job that escapes its
-  container reaches the machine. Use KVM places for code you trust less.
+- **Docker places share a kernel.** On Linux, they share the machine's
+  kernel; a job that escapes its container reaches the machine. On a Mac,
+  Docker Desktop runs them in one shared Linux VM. A container can reach
+  services listening on the Mac's 127.0.0.1 via `host.docker.internal`.
+  Use KVM places on Linux for code you trust less.
+- **Docker places on a Mac share the Docker Desktop VM's CPUs and memory.**
+  When places together ask for more than the VM has, jobs fail: on a 16 GB
+  Mac whose VM has 8 GB, `machine add` makes about three 4096 MB places, and
+  when they run at once the VM kills container processes partway through a
+  job; a place's cores above the VM's CPUs make `docker run` refuse to start.
+  Size places to the VM with `--places`, `--place-cores` and `--place-memory`.
 - **Docker places reach the machine's networks.** On Docker's default
   bridge, a job can reach the private addresses the machine reaches, such as
   its local network or a tailnet. To keep jobs off them, create a Docker
@@ -1121,8 +1138,10 @@ cannot read. It allows every other job from the repository itself. Set
 - **The runner image needs `/home/runner/run.sh` and `/bin/sh`.** Docker
   places use GitHub's runner image, `ghcr.io/actions/actions-runner`, by
   default. Another image must keep the runner at that path and a shell at
-  `/bin/sh`: the container's shell reads the registration from its standard
-  input and hands it to the runner, so `docker inspect` never shows it.
+  `/bin/sh`. On a Mac, it also needs `/usr/bin/python3` for the fork guard
+  unless forks are allowed. The container's shell reads the registration from
+  its standard input and hands it to the runner, so `docker inspect` never
+  shows it.
 - **KVM places can reach the machine's loopback.** A KVM place uses QEMU's
   user networking. Through it, a job can reach services the machine listens
   on at 127.0.0.1, at the address 10.0.2.2. Keep such services behind their
