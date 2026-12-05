@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.1.14](https://github.com/kunchenguid/runner-up/compare/v0.1.13...v0.1.14) (2026-12-05)
+
+
+### Features
+
+* **agent:** keep a place running through a dropped SSH connection ([74603a8](https://github.com/kunchenguid/runner-up/commit/74603a8a0b64f2ebc8eaed7d137f7eb9e99940ee))
+* **agent:** let a Docker place name the Docker network its containers join ([#72](https://github.com/kunchenguid/runner-up/issues/72)) ([bd10c22](https://github.com/kunchenguid/runner-up/commit/bd10c22c0c4b2dad7c4684fdc62e03acd3e92516))
+* **coordinator:** hold places back under a machine's live free-memory floor ([#65](https://github.com/kunchenguid/runner-up/issues/65)) ([33d65d9](https://github.com/kunchenguid/runner-up/commit/33d65d976580d6fb91a2e91427e614fdd299b9cf))
+* **plan:** let a pool: or last: rule name several pools, which tie ([#80](https://github.com/kunchenguid/runner-up/issues/80)) ([2b8f214](https://github.com/kunchenguid/runner-up/commit/2b8f214cc834982cd85f207e607b7c1035088716)), closes [#79](https://github.com/kunchenguid/runner-up/issues/79)
+
+
+### Bug Fixes
+
+* **coordinator:** retry refused runner starts and stop sessions GitHub cannot find ([013cc74](https://github.com/kunchenguid/runner-up/commit/013cc74188985248185732fb86cb52ec212a1960))
+* **coordinator:** sign in with gh's current token for the whole session ([#71](https://github.com/kunchenguid/runner-up/issues/71)) ([d9475dd](https://github.com/kunchenguid/runner-up/commit/d9475dde2807f1f45609dd94852e93cd79329067))
+* keep a place running through an SSH drop of any length ([d32e4e5](https://github.com/kunchenguid/runner-up/commit/d32e4e56eebe110316cd47eb3e514a098a421383))
+
 ## [0.1.13](https://github.com/kunchenguid/runner-up/compare/v0.1.12...v0.1.13) (2026-11-15)
 
 
