@@ -9,7 +9,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -116,19 +118,24 @@ func TestRealTartIsolatedNetwork(t *testing.T) {
 	defer log.Close()
 	linkReady := make(chan net.Conn, 1)
 	var injected atomic.Int32
+	var trace tartProbeTrace
+	egress := &tartEgress{
+		observe: trace.policy,
+		dialer:  net.Dialer{Timeout: 10 * time.Second, ControlContext: trace.socket},
+	}
 	p := tartProbeProvider{start: func(ctx context.Context) (*tartNetwork, error) {
 		link, guest, err := tartSocketPair()
 		if err != nil {
 			return nil, err
 		}
-		network, err := serveTartNetwork(ctx, link, guest, func(ctx context.Context, q *dns.Msg) *dns.Msg {
+		network, err := serveTartNetwork(ctx, link, guest, egress, func(ctx context.Context, q *dns.Msg) *dns.Msg {
 			if q.Question[0].Name == "denied.tart-fixture.test." {
 				injected.Add(1)
 				response := new(dns.Msg).SetReply(q)
 				response.Answer = []dns.RR{&dns.A{Hdr: dns.RR_Header{Name: q.Question[0].Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60}, A: host.AsSlice()}}
 				return response
 			}
-			return resolveTartDNS(ctx, q)
+			return egress.resolveDNS(ctx, q)
 		})
 		if err != nil {
 			link.Close()
@@ -177,7 +184,8 @@ func TestRealTartIsolatedNetwork(t *testing.T) {
 		time.Sleep(time.Second)
 	}
 	args := []string{"exec", vm, "/bin/sh", "-ec", tartProbeScript, "tart-probe"}
-	tartProbeCommand(t, "tart", append(args, targets...)...)
+	output := tartProbeCommand(t, "tart", append(args, targets...)...)
+	trace.check(t, output, targets)
 	if injected.Load() == 0 {
 		t.Fatal("DNS probe did not exercise the injected denial answer")
 	}
@@ -258,7 +266,8 @@ func controlTartPeers(t *testing.T, phase string, targets []string) {
 	for _, dest := range targets {
 		conn, err := net.DialTimeout("tcp4", dest, 4*time.Second)
 		if err != nil {
-			t.Fatalf("%s host control %s: %v", phase, dest, err)
+			t.Errorf("%s host control %s: %v", phase, dest, err)
+			continue
 		}
 		conn.Close()
 		t.Logf("%s host control connected to %s at %s", phase, dest, time.Now().UTC().Format(time.RFC3339))
@@ -276,13 +285,86 @@ func waitTartHostAccept(t *testing.T, accepted <-chan struct{}, done <-chan erro
 	}
 }
 
-func tartProbeCommand(t *testing.T, name string, args ...string) {
+type tartProbeKey struct {
+	network string
+	dst     netip.AddrPort
+}
+
+type tartProbeCounts struct{ allows, refusals, sockets int }
+
+type tartProbeTrace struct {
+	mu     sync.Mutex
+	counts map[tartProbeKey]tartProbeCounts
+}
+
+func (p *tartProbeTrace) record(network string, dst netip.AddrPort, increment func(*tartProbeCounts)) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.counts == nil {
+		p.counts = make(map[tartProbeKey]tartProbeCounts)
+	}
+	key := tartProbeKey{network, dst}
+	counts := p.counts[key]
+	increment(&counts)
+	p.counts[key] = counts
+}
+
+func (p *tartProbeTrace) policy(network string, dst netip.AddrPort, allowed bool) {
+	p.record(network, dst, func(c *tartProbeCounts) {
+		if allowed {
+			c.allows++
+		} else {
+			c.refusals++
+		}
+	})
+}
+
+func (p *tartProbeTrace) socket(_ context.Context, network, address string, _ syscall.RawConn) error {
+	dst, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return err
+	}
+	p.record(network, dst, func(c *tartProbeCounts) { c.sockets++ })
+	return nil
+}
+
+func (p *tartProbeTrace) check(t *testing.T, output string, denied []string) {
+	t.Helper()
+	var https netip.AddrPort
+	for line := range strings.SplitSeq(output, "\n") {
+		if remote, ok := strings.CutPrefix(line, "public HTTPS: HTTP 200 remote="); ok {
+			https = netip.AddrPortFrom(netip.MustParseAddr(remote), 443)
+		}
+	}
+	if !https.IsValid() {
+		t.Fatal("the public HTTPS probe did not report the remote address")
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, addr := range denied {
+		c := p.counts[tartProbeKey{"tcp4", netip.MustParseAddrPort(addr)}]
+		t.Logf("TCP %s: allows=%d refusals=%d host sockets=%d", addr, c.allows, c.refusals, c.sockets)
+		if c.refusals == 0 || c.allows != 0 || c.sockets != 0 {
+			t.Errorf("expected policy denial and no host socket for %s", addr)
+		}
+	}
+	for _, addr := range []netip.AddrPort{tartDNSUpstream, https} {
+		c := p.counts[tartProbeKey{"tcp4", addr}]
+		t.Logf("TCP %s: allows=%d refusals=%d host sockets=%d", addr, c.allows, c.refusals, c.sockets)
+		if c.allows == 0 || c.refusals != 0 || c.sockets == 0 {
+			t.Errorf("expected policy acceptance and a host socket for %s", addr)
+		}
+	}
+}
+
+func tartProbeCommand(t *testing.T, name string, args ...string) string {
 	t.Helper()
 	b, err := testrun.Command(t, name, args...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("%s %q: %v\n%s", name, args, err, b)
 	}
 	t.Logf("%s %q:\n%s", name, args, b)
+	return string(b)
 }
 
 const tartProbeScript = `
@@ -298,9 +380,9 @@ for mode in +notcp +tcp; do
   [ -n "$answer" ]
 done
 route -n get "$answer"
-code=$(curl --noproxy '*' --connect-timeout 8 --max-time 12 -fsS -o /dev/null -w '%{http_code}' https://github.com/)
-printf 'public HTTPS: HTTP %s\n' "$code"
-[ "$code" = 200 ]
+result=$(curl -4 --noproxy '*' --connect-timeout 8 --max-time 12 -fsS -o /dev/null -w '%{http_code} remote=%{remote_ip}' https://github.com/)
+printf 'public HTTPS: HTTP %s\n' "$result"
+[ "${result%% *}" = 200 ]
 answer=$(dig +time=6 +tries=1 @192.168.127.1 denied.tart-fixture.test A +noall +comments +answer)
 printf 'denied DNS: %s\n' "$answer"
 printf '%s\n' "$answer" | grep -q 'status: NOERROR'

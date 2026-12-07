@@ -66,7 +66,8 @@ func startTartNetwork(parent context.Context) (*tartNetwork, error) {
 	if err != nil {
 		return nil, err
 	}
-	n, err := serveTartNetwork(parent, link, guest, resolveTartDNS)
+	egress := &tartEgress{dialer: net.Dialer{Timeout: 10 * time.Second}}
+	n, err := serveTartNetwork(parent, link, guest, egress, egress.resolveDNS)
 	if err != nil {
 		link.Close()
 		guest.Close()
@@ -74,7 +75,7 @@ func startTartNetwork(parent context.Context) (*tartNetwork, error) {
 	return n, err
 }
 
-func serveTartNetwork(parent context.Context, link net.Conn, guest *os.File, resolve func(context.Context, *dns.Msg) *dns.Msg) (*tartNetwork, error) {
+func serveTartNetwork(parent context.Context, link net.Conn, guest *os.File, egress *tartEgress, resolve func(context.Context, *dns.Msg) *dns.Msg) (*tartNetwork, error) {
 	s := stack.New(stack.Options{
 		NetworkProtocols:   []stack.NetworkProtocolFactory{arp.NewProtocol, ipv4.NewProtocol},
 		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol},
@@ -101,7 +102,7 @@ func serveTartNetwork(parent context.Context, link net.Conn, guest *os.File, res
 		frames.Close()
 		return nil, err
 	}
-	forwardTartConnections(ctx, s)
+	forwardTartConnections(ctx, s, egress)
 	n := &tartNetwork{guest: guest, done: make(chan struct{}), stop: cancel}
 	go func() {
 		var wg sync.WaitGroup

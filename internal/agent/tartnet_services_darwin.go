@@ -88,12 +88,18 @@ func serveTartDHCP(conn *gonet.UDPConn) error {
 
 var tartDNSUpstream = netip.MustParseAddrPort("1.1.1.1:53")
 
-func resolveTartDNS(ctx context.Context, query *dns.Msg) *dns.Msg {
-	if !allowedTartDestination(tartDNSUpstream.Addr()) {
+func (e *tartEgress) resolveDNS(ctx context.Context, query *dns.Msg) *dns.Msg {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	conn, err := e.dial(ctx, "tcp4", tartDNSUpstream)
+	if err != nil {
 		return nil
 	}
-	client := dns.Client{Net: "tcp4", Timeout: 5 * time.Second}
-	response, _, err := client.ExchangeContext(ctx, query, tartDNSUpstream.String())
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+	client := dns.Client{Timeout: 5 * time.Second}
+	response, _, err := client.ExchangeWithConnContext(ctx, query, &dns.Conn{Conn: conn})
 	if err != nil {
 		return nil
 	}

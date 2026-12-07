@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/netip"
@@ -63,11 +64,35 @@ func allowTartIP(ip netip.Addr, interfaceAddrs func() ([]net.Addr, error)) bool 
 func tartDestination(id stack.TransportEndpointID) (netip.AddrPort, bool) {
 	ip, _ := netip.AddrFromSlice(id.LocalAddress.AsSlice())
 	src, _ := netip.AddrFromSlice(id.RemoteAddress.AsSlice())
-	return netip.AddrPortFrom(ip, id.LocalPort), src == tartLease && id.LocalPort != 0 && allowedTartDestination(ip)
+	return netip.AddrPortFrom(ip, id.LocalPort), src == tartLease && id.LocalPort != 0
 }
 
-func forwardTartConnections(ctx context.Context, s *stack.Stack) {
-	dialer := net.Dialer{Timeout: 10 * time.Second}
+var errTartDenied = errors.New("destination denied by isolated Tart network")
+
+// tartEgress is the only path from the isolated stack to a host socket.
+// The live test observes policy results and uses Dialer.ControlContext to
+// count actual socket opens. Neither observer is enabled in the agent.
+type tartEgress struct {
+	dialer  net.Dialer
+	observe func(string, netip.AddrPort, bool)
+}
+
+func (e *tartEgress) permits(network string, dst netip.AddrPort) bool {
+	allowed := allowedTartDestination(dst.Addr())
+	if e.observe != nil {
+		e.observe(network, dst, allowed)
+	}
+	return allowed
+}
+
+func (e *tartEgress) dial(ctx context.Context, network string, dst netip.AddrPort) (net.Conn, error) {
+	if !e.permits(network, dst) {
+		return nil, errTartDenied
+	}
+	return e.dialer.DialContext(ctx, network, dst.String())
+}
+
+func forwardTartConnections(ctx context.Context, s *stack.Stack, egress *tartEgress) {
 	// NewForwarder's limit covers incomplete TCP handshakes. This limit also
 	// bounds the number of established sockets (and their copy goroutines).
 	tcpSlots := make(chan struct{}, 128)
@@ -79,13 +104,13 @@ func forwardTartConnections(ctx context.Context, s *stack.Stack) {
 			req.Complete(false)
 			return
 		}
-		forwardTartTCP(ctx, &dialer, req)
+		forwardTartTCP(ctx, egress, req)
 	}).HandlePacket)
 
 	udpSlots := make(chan struct{}, 128)
 	s.SetTransportProtocolHandler(udp.ProtocolNumber, func(id stack.TransportEndpointID, pkt *stack.PacketBuffer) bool {
 		dst, ok := tartDestination(id)
-		if !ok {
+		if !ok || !egress.permits("udp4", dst) {
 			return true
 		}
 		select {
@@ -103,10 +128,7 @@ func forwardTartConnections(ctx context.Context, s *stack.Stack) {
 		go func() {
 			defer func() { <-udpSlots }()
 			defer guest.Close()
-			if !allowedTartDestination(dst.Addr()) {
-				return
-			}
-			host, err := dialer.DialContext(ctx, "udp4", dst.String())
+			host, err := egress.dial(ctx, "udp4", dst)
 			if err != nil {
 				return
 			}
@@ -117,15 +139,15 @@ func forwardTartConnections(ctx context.Context, s *stack.Stack) {
 	})
 }
 
-func forwardTartTCP(ctx context.Context, dialer *net.Dialer, req *tcp.ForwarderRequest) {
+func forwardTartTCP(ctx context.Context, egress *tartEgress, req *tcp.ForwarderRequest) {
 	dst, ok := tartDestination(req.ID())
 	if !ok {
 		req.Complete(false)
 		return
 	}
-	host, err := dialer.DialContext(ctx, "tcp4", dst.String())
+	host, err := egress.dial(ctx, "tcp4", dst)
 	if err != nil {
-		req.Complete(true)
+		req.Complete(!errors.Is(err, errTartDenied))
 		return
 	}
 	defer host.Close()
