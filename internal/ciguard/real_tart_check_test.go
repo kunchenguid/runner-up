@@ -32,7 +32,7 @@ func TestRealTartCheckRunsEveryRealTartTestAndFailsWithoutTart(t *testing.T) {
 	}
 	want := realTartTests(t)
 	if len(want) == 0 {
-		t.Fatal("no test in cmd uses realTartBorrowE2E")
+		t.Fatal("no test uses a real-Tart harness")
 	}
 
 	// A PATH with go and make but no Tart, wherever Tart is installed.
@@ -69,12 +69,20 @@ func TestRealTartCheckRunsEveryRealTartTestAndFailsWithoutTart(t *testing.T) {
 	}
 }
 
-// realTartTests names, sorted, the cmd tests that call realTartBorrowE2E.
+// realTartTests names the tests that call a real-Tart harness on this OS.
 func realTartTests(t *testing.T) []string {
 	t.Helper()
-	files, err := filepath.Glob(filepath.Join("cmd", "*_test.go"))
-	if err != nil {
-		t.Fatal(err)
+	patterns := []string{filepath.Join("cmd", "*_test.go")}
+	if runtime.GOOS == "darwin" {
+		patterns = append(patterns, filepath.Join("internal", "agent", "*_darwin_test.go"))
+	}
+	var files []string
+	for _, pattern := range patterns {
+		found, err := filepath.Glob(pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, found...)
 	}
 	var names []string
 	fset := token.NewFileSet()
@@ -90,7 +98,7 @@ func realTartTests(t *testing.T) []string {
 			}
 			ast.Inspect(fn.Body, func(n ast.Node) bool {
 				if call, ok := n.(*ast.CallExpr); ok {
-					if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "realTartBorrowE2E" {
+					if id, ok := call.Fun.(*ast.Ident); ok && (id.Name == "realTartBorrowE2E" || id.Name == "realTartNetworkFixture") {
 						names = append(names, fn.Name.Name)
 						return false
 					}

@@ -642,6 +642,7 @@ Each place may also set:
 | `toolCache` | see meaning | the runner's tool cache (`RUNNER_TOOL_CACHE`). A host place keeps it between jobs, in its folder under the agent's by default, so a tool such as `setup-node`'s Node is downloaded once. For a tart place, a folder inside the clone that the image was set up with; by default the runner's own, which every job starts without |
 | `poolImages` | none | another image for some of the place's pools, by pool label. A job of a named pool runs on that image, any other job on `image` |
 | `network` | Docker's default bridge | the Docker network a Docker place's containers join (`docker run --network`); create it on the machine first. Docker's `host` and `none` networks are refused. See [Trade-offs](#trade-offs) for keeping jobs off your local network |
+| `tartNetwork` | Tart's default NAT | `isolated` lets a Tart job reach public IPv4 only. See [Tart network isolation](#tart-network-isolation). Other place kinds refuse this setting |
 | `priority` | its machine's | the place's [priority level](#priority-levels) |
 | `guest` | `linux` | the system a Hyper-V place's disks run: `linux`, or `windows` for a Windows disk (see [What you need](#what-you-need)) |
 
@@ -916,6 +917,32 @@ go, the clone is stopped and deleted.
   ends its runner, but `tart exec` can go on waiting. While the job runs, the
   agent reads the clone's boot session every `guestCheckSeconds`, and ends the
   job once it changes. A reading that fails counts for nothing.
+
+### Tart network isolation
+
+> **Experimental.** Set `"tartNetwork": "isolated"` on a Tart place to opt in.
+> Use Tart 2.41.0 or later on the Mac. No root, helper program, or firewall
+> changes are needed.
+
+Tart normally lets a job reach the networks the Mac can reach. In isolated
+mode, the agent supplies DHCP and DNS over the clone's only network card.
+The agent opens TCP and UDP connections only to public IPv4 destinations.
+It blocks the Mac's own addresses and [IANA special-purpose IPv4
+ranges](https://www.iana.org/assignments/iana-ipv4-special-registry/), even
+those marked globally reachable. The virtual DNS resolver uses Cloudflare
+(`1.1.1.1`, TCP port 53) and strips blocked addresses from replies. The same
+connection checks apply even when a job uses its own resolver or a raw IP.
+
+- **Data can still leave over the internet.** A public server can receive
+  job data or act as a proxy. The agent checks destination addresses, not
+  where the Mac routes public IPv4 space. Do not rely on this mode to block
+  private services addressed with public IPv4 numbers.
+- No IPv6, multicast, ping, or unsolicited inbound connections. DNS fails if
+  the Mac cannot reach the public resolver.
+- `tart exec` still works through the guest agent. `tart ip` by DHCP lease
+  does not apply. Borrowed and manually started VMs keep their usual network.
+- If the stack cannot start or stops, the agent fails the job. It does not
+  retry with NAT. Throughput under heavy parallel load is not established.
 
 ### Linux guests on a Mac
 

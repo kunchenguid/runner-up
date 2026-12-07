@@ -222,6 +222,8 @@ type Place struct {
 	// Network is the Docker network a Docker place's containers join (docker
 	// run --network); Docker's default bridge when empty.
 	Network string `json:"network,omitempty"`
+	// TartNetwork opts into experimental public IPv4 networking for Tart jobs.
+	TartNetwork string `json:"tartNetwork,omitempty"`
 	// ToolCache is the runner's tool cache (RUNNER_TOOL_CACHE), where
 	// actions such as setup-node keep the tools they download. A host place
 	// keeps it between jobs, in its folder under the agent's when empty, so
@@ -316,6 +318,20 @@ func DefaultConfigPath() string {
 
 // winAbs matches a full Windows path on a drive.
 var winAbs = regexp.MustCompile(`^[A-Za-z]:\\[^\\]`)
+
+// ValidateTartNetwork checks the setup value and the direct agent flag alike.
+func ValidateTartNetwork(provider, mode string) error {
+	if mode == "" {
+		return nil
+	}
+	if provider != ProviderTart {
+		return errors.New("tartNetwork is only for Tart places")
+	}
+	if mode != "isolated" {
+		return errors.New(`tartNetwork must be "isolated" or empty`)
+	}
+	return nil
+}
 
 // dockerNetworkName is a name Docker accepts for a network; it also keeps
 // docker's other --network forms, such as container:<name>, out.
@@ -582,6 +598,9 @@ func (c *Config) Validate() error {
 			// reach GitHub.
 			if p.Network == "host" || p.Network == "none" {
 				return fmt.Errorf("place %q: a Docker place can't join Docker's %q network: name one created for its jobs", p.ID, p.Network)
+			}
+			if err := ValidateTartNetwork(p.Provider, p.TartNetwork); err != nil {
+				return fmt.Errorf("place %q: %w", p.ID, err)
 			}
 			if p.ToolCache != "" {
 				if p.Provider != ProviderHost && p.Provider != ProviderTart {
