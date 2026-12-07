@@ -1,6 +1,8 @@
 package config
 
 import (
+	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -196,6 +198,31 @@ func TestDockerNetworksNoPlaceCouldJoinAreRefused(t *testing.T) {
 		if tc.want != "" && (err == nil || !strings.HasPrefix(err.Error(), tc.want)) {
 			t.Errorf("%s: validate said %v, want %q", tc.why, err, tc.want)
 		}
+	}
+}
+
+// Intent (README, "Tart network isolation"): only Tart jobs opt in, and a
+// misspelled mode must not silently fall back to Tart's default NAT.
+func TestTartNetworkIsOptInAndTartOnly(t *testing.T) {
+	for _, tc := range []struct{ provider, image, mode, want string }{
+		{ProviderTart, "ci-base", "", ""},
+		{ProviderTart, "ci-base", "isolated", ""},
+		{ProviderTart, "ci-base", "isolate", `tartNetwork must be "isolated"`},
+		{ProviderDocker, "", "isolated", `tartNetwork is only for Tart places`},
+	} {
+		t.Run(tc.provider+"/"+tc.mode, func(t *testing.T) {
+			cfg := initialSetup(t)
+			text := fmt.Sprintf(`{"id":"mac-1","provider":%q,"image":%q,"tartNetwork":%q,"pools":["ru-linux"],"cores":2,"memoryMB":2048}`, tc.provider, tc.image, tc.mode)
+			var p Place
+			if err := json.Unmarshal([]byte(text), &p); err != nil {
+				t.Fatal(err)
+			}
+			cfg.Machines = []Machine{{Name: "mac", Places: []Place{p}}}
+			err := cfg.Validate()
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("Validate() = %v, want %q", err, tc.want)
+			}
+		})
 	}
 }
 
