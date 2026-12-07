@@ -216,7 +216,8 @@ runner-up is young. Read this before you trust it with your jobs.
   messages. Within one pool of one repository GitHub picks which job a runner
   takes, so the order there is only close (see [Order rules](#order-rules)).
 - **Experimental:** Hyper-V places, Apple container places, Windows account
-  places, [borrowing a virtual Mac](#borrowing-a-virtual-mac) and
+  places, [Tart network isolation](#tart-network-isolation),
+  [borrowing a virtual Mac](#borrowing-a-virtual-mac) and
   [draining places](#draining-places). They may still change between
   releases.
 
