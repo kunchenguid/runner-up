@@ -216,8 +216,9 @@ runner-up is young. Read this before you trust it with your jobs.
   messages. Within one pool of one repository GitHub picks which job a runner
   takes, so the order there is only close (see [Order rules](#order-rules)).
 - **Experimental:** Hyper-V places, Apple container places, Windows account
-  places, [borrowing a virtual Mac](#borrowing-a-virtual-mac) and
-  [draining places](#draining-places). They may still change between
+  places, [borrowing a virtual Mac](#borrowing-a-virtual-mac),
+  [draining places](#draining-places) and
+  [holding starts while GitHub is down](#holding-starts-while-github-is-down). They may still change between
   releases.
 
 ## Install
@@ -589,6 +590,32 @@ place rests for it. Once the time passes, the next placement starts it. The
 wait is at least a minute and at most an hour. Borrows call no GitHub and are
 not held.
 
+### Holding starts while GitHub is down
+
+> **Experimental.** The hold may change between releases (see
+> [Status](#status)).
+
+While GitHub is down, a job that starts fails at its first `git clone`, and
+its repository's workflow shows a failure that is not the job's. Set
+`holdWhileGitHubDown` to `true` and the coordinator holds starts instead. It is
+off by default.
+
+Once a minute the coordinator reads GitHub's public status page,
+`https://www.githubstatus.com/api/v2/components.json`, with no sign-in. While
+**Actions** or **Git Operations** reads `partial_outage` or `major_outage`, it
+acquires no job and registers no runner, as while [GitHub refuses a
+start](#when-github-refuses-a-start): the jobs wait at GitHub, and no place
+rests. Running jobs and borrows carry on. It logs `GitHub reports an outage`
+when the hold starts and `the hold for GitHub's outage ends` when it ends, and
+`runner-up status` shows `hold: GitHub reports an outage` with the components
+and the time the coordinator first read it. The next placement after the page
+reads healthy starts the waiting jobs.
+
+A reading that fails, because the page is down, answers an error or names
+neither component, holds nothing. The coordinator logs `could not read GitHub's
+status`, once while it fails the same way, and `runner-up status` says so. A
+hold that is on ends at the first failed reading.
+
 ### When GitHub cannot find a repository
 
 A repository or organization that was renamed, moved or deleted answers not
@@ -608,6 +635,7 @@ Besides what `init` and `machine add` write, you can set:
 | --- | --- | --- |
 | `order` | `["waited:60m", "shortest"]` | the [order rules](#order-rules) |
 | `allowForkPullRequests` | `false` | let jobs from forks' pull requests run |
+| `holdWhileGitHubDown` | `false` | experimental: hold every start while GitHub's status page reports an outage of Actions or Git Operations: see [Holding starts while GitHub is down](#holding-starts-while-github-is-down) |
 | `startTimeoutSeconds` | 600 | how long a runner may wait for its job. Then the coordinator removes the runner from its scale set and stops it; a runner GitHub says is running a job keeps it |
 | `bootTimeoutSeconds` | 300 | how long a KVM, tart or Hyper-V place may take to boot |
 | `guestCheckSeconds` | 30 | how often a tart place checks its clone has not restarted |

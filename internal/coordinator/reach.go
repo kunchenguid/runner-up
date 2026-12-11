@@ -45,6 +45,11 @@ type machines struct {
 	// with a floor; Memory is the latest reading by machine.
 	MemReader memReader
 	Memory    map[string]MemoryReading
+
+	// StatusReader, set while serving, reads GitHub's status for a setup that
+	// holds starts for an outage (outage.go); Outage is the latest reading.
+	StatusReader statusReader
+	Outage       OutageReading
 }
 
 func newMachines() machines {

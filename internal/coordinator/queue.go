@@ -176,7 +176,7 @@ func (s *Service) handBackLocked(target, pool, runner string, started []string) 
 // names may take only that drain's places.
 func (s *Service) waitingLocked() []plan.Job {
 	out := make([]plan.Job, 0, len(s.waiting))
-	refused := s.startsRefusedLocked(s.now())
+	refused := s.startsHeldLocked(s.now())
 	for _, j := range s.waiting {
 		if _, ok := s.sets[setKey(j.Target, j.Pool)]; j.BorrowID == "" && (!ok || j.TakenBack || refused) {
 			continue

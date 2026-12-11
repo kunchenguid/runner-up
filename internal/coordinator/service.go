@@ -57,6 +57,9 @@ type SavedState struct {
 	// Memory is the latest free-memory reading of each machine with a
 	// floor, by name, for runner-up status (memfloor.go).
 	Memory map[string]MemoryReading `json:"memory,omitempty"`
+	// Outage is the latest reading of GitHub's status, while the setup holds
+	// starts for an outage, for runner-up status (outage.go).
+	Outage *OutageReading `json:"outage,omitempty"`
 }
 
 // departedPlace is a departed place as the setup had it, with its machine,
@@ -332,6 +335,9 @@ func (s *Service) Handle(target, pool string, msg *scaleset.RunnerScaleSetMessag
 
 func (s *Service) saveLocked() {
 	st := SavedState{Timings: s.timings, Unreachable: s.unreachable, FailedStarts: s.failedStarts, Finished: s.finished, Memory: s.Memory}
+	if !s.Outage.At.IsZero() {
+		st.Outage = &s.Outage
+	}
 	for _, j := range s.waiting {
 		st.Waiting = append(st.Waiting, j)
 	}

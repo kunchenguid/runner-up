@@ -3,6 +3,7 @@ package coordinator
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -76,6 +77,7 @@ func Serve(ctx context.Context, cfg *config.Config, o ServeOptions) int {
 	}
 	svc.VmReader = ReadVMs
 	svc.MemReader = ReadMemory
+	svc.StatusReader = ReadGitHubStatus(http.DefaultClient, StatusURL)
 	// serving ends when ctx does, or to restart as a new version.
 	serving, stopServing := context.WithCancel(ctx)
 	defer stopServing()

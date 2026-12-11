@@ -97,6 +97,10 @@ type Config struct {
 	MaxJobSeconds     int `json:"maxJobSeconds,omitempty"`
 	TickSeconds       int `json:"tickSeconds,omitempty"`
 	LogKeepDays       int `json:"logKeepDays,omitempty"`
+	// HoldWhileGitHubDown (experimental) holds every start while GitHub's
+	// status page reports an outage of Actions or Git Operations
+	// (internal/coordinator/outage.go). Off by default.
+	HoldWhileGitHubDown bool `json:"holdWhileGitHubDown,omitempty"`
 	// Release, when set, is the runner-up release the coordinator runs and
 	// copies to every machine as its agent (internal/coordinator/program.go).
 	Release *Release `json:"release,omitempty"`

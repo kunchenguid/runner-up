@@ -29,6 +29,7 @@ func (s *Service) Place(ctx context.Context) {
 	s.forgetClosedRuns(ctx)
 	s.refreshVMs(ctx)
 	s.refreshMemory(ctx)
+	s.refreshOutage(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.askRestingLocked(ctx)
@@ -77,7 +78,7 @@ func (s *Service) assignLocked(ctx context.Context, v *snapshot, a plan.Assignme
 	if !ok || j.TakenBack && j.BorrowID == "" {
 		return false
 	}
-	if _, ok := s.sets[setKey(j.Target, j.Pool)]; j.BorrowID == "" && (!ok || s.startsRefusedLocked(s.now())) {
+	if _, ok := s.sets[setKey(j.Target, j.Pool)]; j.BorrowID == "" && (!ok || s.startsHeldLocked(s.now())) {
 		// GitHub may have refused the start before this one in the plan.
 		return false
 	}

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kunchenguid/runner-up/internal/config"
 	"github.com/kunchenguid/runner-up/internal/coordinator"
@@ -52,4 +53,38 @@ func TestStatusUsesPoolSizesAndRunningReservations(t *testing.T) {
 		t.Fatalf("status lost a running reservation or hid a fitting pool:\n%s", out.String())
 	}
 	t.Logf("$ runner-up status (after reducing the next job's pool size)\n%s", out.String())
+}
+
+// Intent (issue #91; README, "Holding starts while GitHub is down"): runner-up
+// status says why no job starts while the coordinator holds starts for an
+// outage, and says when the status page cannot be read; with the hold off in
+// the setup, it says nothing of either.
+func TestStatusShowsTheHoldForGitHubsOutage(t *testing.T) {
+	cfg := &config.Config{StateDir: t.TempDir(), HoldWhileGitHubDown: true}
+	cfg.Defaults()
+	since := time.Date(2026, 12, 11, 15, 4, 0, 0, time.UTC)
+	save := func(r coordinator.OutageReading) {
+		t.Helper()
+		if err := config.WriteJSON(filepath.Join(cfg.StateDir, "state.json"), coordinator.SavedState{Outage: &r}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	statusText := func() string {
+		var out bytes.Buffer
+		status(cfg, &out)
+		return out.String()
+	}
+
+	save(coordinator.OutageReading{At: since, Down: true, Since: since, Components: []string{"Actions major_outage"}})
+	if got := statusText(); !strings.Contains(got, "hold: GitHub reports an outage (Actions major_outage) since "+since.Local().Format(time.RFC3339)) {
+		t.Fatalf("status does not show the hold:\n%s", got)
+	}
+	save(coordinator.OutageReading{At: since, Err: "GitHub's status page answered 503 Service Unavailable"})
+	if got := statusText(); !strings.Contains(got, "hold: GitHub's status could not be read (GitHub's status page answered 503 Service Unavailable); no start is held") {
+		t.Fatalf("status does not show the failed reading:\n%s", got)
+	}
+	cfg.HoldWhileGitHubDown = false
+	if got := statusText(); strings.Contains(got, "hold:") {
+		t.Fatalf("status shows a hold the setup turned off:\n%s", got)
+	}
 }
