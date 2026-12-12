@@ -1,0 +1,40 @@
+{
+  "page": {
+    "id": "kctbh9vrtdwd",
+    "name": "GitHub",
+    "time_zone": "Etc/UTC",
+    "updated_at": "2026-12-11T19:07:08.752Z"
+  },
+  "components": [
+    {
+      "id": "brv1bkgrwx7q",
+      "name": "API Requests",
+      "status": "operational",
+      "created_at": "2017-01-31T20:01:46.621Z",
+      "updated_at": "2026-11-25T16:33:37.224Z",
+      "position": 4,
+      "description": "Requests for GitHub APIs",
+      "showcase": true,
+      "start_date": null,
+      "group_id": null,
+      "page_id": "kctbh9vrtdwd",
+      "group": false,
+      "only_show_if_degraded": false
+    },
+    {
+      "id": "vg70hn9s2tyj",
+      "name": "Pages",
+      "status": "operational",
+      "created_at": "2017-01-31T20:04:33.923Z",
+      "updated_at": "2026-12-07T19:56:00.492Z",
+      "position": 9,
+      "description": "Frontend application and API servers for Pages builds",
+      "showcase": true,
+      "start_date": null,
+      "group_id": null,
+      "page_id": "kctbh9vrtdwd",
+      "group": false,
+      "only_show_if_degraded": false
+    }
+  ]
+}

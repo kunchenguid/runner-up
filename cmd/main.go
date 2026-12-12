@@ -243,6 +243,9 @@ func status(cfg *config.Config, w io.Writer) int {
 	// The coordinator's latest free-memory readings say why a place waits
 	// under its machine's floor.
 	svc.Memory = st.Memory
+	if st.Outage != nil {
+		svc.Outage = *st.Outage
+	}
 	drains := coordinator.Drains(cfg)
 	drainedFor := map[string]string{}
 	for _, d := range slices.Backward(drains) {
@@ -292,6 +295,12 @@ func status(cfg *config.Config, w io.Writer) int {
 			p.Cores, p.MemoryMB = sh.Cores, sh.MemoryMB
 		}
 		fmt.Fprintf(w, "place %s on %s (%s, %d cores, %d MB) %s%s\n", p.ID, p.Machine, p.Provider, p.Cores, p.MemoryMB, state, job)
+	}
+	if cfg.HoldWhileGitHubDown && svc.Outage.Down {
+		fmt.Fprintf(w, "hold: GitHub reports an outage (%s) since %s; no job is acquired and no runner registered; running jobs carry on\n",
+			strings.Join(svc.Outage.Components, ", "), svc.Outage.Since.Local().Format(time.RFC3339))
+	} else if cfg.HoldWhileGitHubDown && svc.Outage.Err != "" {
+		fmt.Fprintf(w, "hold: GitHub's status could not be read (%s); no start is held\n", svc.Outage.Err)
 	}
 	for _, d := range drains {
 		jobs := make([]string, len(d.Jobs))

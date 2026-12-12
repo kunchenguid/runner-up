@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -374,6 +375,29 @@ func TestPriorityLevels(t *testing.T) {
 		change(cfg)
 		if err := load(cfg); err == nil || !strings.Contains(err.Error(), "priority") {
 			t.Errorf("%s was not refused for its priority: %v", why, err)
+		}
+	}
+}
+
+// Intent (issue #91; README, "Setup file", holdWhileGitHubDown): the hold
+// while GitHub is down is off unless the setup turns it on, and a value that
+// is not true or false is refused rather than read as on.
+func TestHoldWhileGitHubDownIsOffByDefaultAndRefusesOtherValues(t *testing.T) {
+	stateDir, _ := json.Marshal(t.TempDir())
+	setup := func(field string) string {
+		return `{"stateDir":` + string(stateDir) + `,"github":{"repos":["octo-org/app"]},"pools":[{"label":"ru-linux"}],"machines":[]` + field + `}`
+	}
+	c, err := ParseConfig([]byte(setup("")))
+	if err != nil || c.HoldWhileGitHubDown {
+		t.Fatalf("a setup without the field reads hold %v (err %v), want off", c != nil && c.HoldWhileGitHubDown, err)
+	}
+	c, err = ParseConfig([]byte(setup(`,"holdWhileGitHubDown":true`)))
+	if err != nil || !c.HoldWhileGitHubDown {
+		t.Fatalf("true reads hold %v (err %v), want on", c != nil && c.HoldWhileGitHubDown, err)
+	}
+	for _, v := range []string{`"yes"`, `"true"`, `1`, `[true]`} {
+		if _, err := ParseConfig([]byte(setup(`,"holdWhileGitHubDown":` + v))); err == nil {
+			t.Errorf("holdWhileGitHubDown %s was accepted", v)
 		}
 	}
 }
