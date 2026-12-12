@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -382,8 +383,9 @@ func TestPriorityLevels(t *testing.T) {
 // while GitHub is down is off unless the setup turns it on, and a value that
 // is not true or false is refused rather than read as on.
 func TestHoldWhileGitHubDownIsOffByDefaultAndRefusesOtherValues(t *testing.T) {
+	stateDir, _ := json.Marshal(t.TempDir())
 	setup := func(field string) string {
-		return `{"stateDir":"/var/lib/runner-up","github":{"repos":["octo-org/app"]},"pools":[{"label":"ru-linux"}],"machines":[]` + field + `}`
+		return `{"stateDir":` + string(stateDir) + `,"github":{"repos":["octo-org/app"]},"pools":[{"label":"ru-linux"}],"machines":[]` + field + `}`
 	}
 	c, err := ParseConfig([]byte(setup("")))
 	if err != nil || c.HoldWhileGitHubDown {
