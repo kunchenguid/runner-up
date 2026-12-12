@@ -74,9 +74,9 @@ type departedPlace struct {
 //     a runner that has not yet taken one
 //   - runners (runners.go, failedstart.go, finished.go): the runners it
 //     started, and what it still owes them and their places
-//   - machines (reach.go, vmlimit.go, memfloor.go): which machines rest,
-//     which macOS VMs each Mac runs, and the free memory of each machine
-//     with a floor
+//   - machines (reach.go, vmlimit.go, memfloor.go, outage.go): which
+//     machines rest, which macOS VMs each Mac runs, the free memory of each
+//     machine with a floor, and GitHub's latest reported status
 //   - reads (reads.go, closedruns.go): what it read from GitHub's API for the
 //     order rules and about quiet runs
 //

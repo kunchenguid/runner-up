@@ -171,7 +171,7 @@ func (s *Service) handBackLocked(target, pool, runner string, started []string) 
 
 // waitingLocked is the jobs a place could take now, with what the rules read
 // filled in. A job whose scale set has no live session cannot be acquired
-// now, nor any while GitHub refuses starts (refused.go), and a job GitHub
+// now, nor any while starts are held (refused.go, outage.go), and a job GitHub
 // took back is assigned to nothing until it is assigned again. A job a drain
 // names may take only that drain's places.
 func (s *Service) waitingLocked() []plan.Job {

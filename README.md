@@ -218,8 +218,8 @@ runner-up is young. Read this before you trust it with your jobs.
 - **Experimental:** Hyper-V places, Apple container places, Windows account
   places, [borrowing a virtual Mac](#borrowing-a-virtual-mac),
   [draining places](#draining-places) and
-  [holding starts while GitHub is down](#holding-starts-while-github-is-down). They may still change between
-  releases.
+  [holding starts while GitHub is down](#holding-starts-while-github-is-down).
+  They may still change between releases.
 
 ## Install
 
