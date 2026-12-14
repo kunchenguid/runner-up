@@ -389,7 +389,7 @@ func (c *Config) Defaults() {
 		c.AnnounceCapacity = 50
 	}
 	if c.StartTimeoutSeconds == 0 {
-		c.StartTimeoutSeconds = 600
+		c.StartTimeoutSeconds = 300
 	}
 	if c.BootTimeoutSeconds == 0 {
 		c.BootTimeoutSeconds = 300

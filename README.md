@@ -636,7 +636,7 @@ Besides what `init` and `machine add` write, you can set:
 | `order` | `["waited:60m", "shortest"]` | the [order rules](#order-rules) |
 | `allowForkPullRequests` | `false` | let jobs from forks' pull requests run |
 | `holdWhileGitHubDown` | `false` | experimental: hold every start while GitHub's status page reports an outage of Actions or Git Operations: see [Holding starts while GitHub is down](#holding-starts-while-github-is-down) |
-| `startTimeoutSeconds` | 600 | how long a runner may wait for its job. Then the coordinator removes the runner from its scale set and stops it; a runner GitHub says is running a job keeps it |
+| `startTimeoutSeconds` | 300 | how long a runner may wait for its job. Then the coordinator removes the runner from its scale set and stops it; a runner GitHub says is running a job keeps it |
 | `bootTimeoutSeconds` | 300 | how long a KVM, tart or Hyper-V place may take to boot |
 | `guestCheckSeconds` | 30 | how often a tart place checks its clone has not restarted |
 | `maxJobSeconds` | 21600 | the longest a job may run |
@@ -920,7 +920,9 @@ change its configured reservation through a reading.
 
 A Mac's places are tart places, a fresh clone of a macOS image per job, Apple
 container places, a fresh Linux guest per job, or a host place that runs jobs
-on the Mac itself.
+on the Mac itself. While a place runs, the agent holds a `caffeinate` sleep
+assertion tied to its process ID so idle sleep does not interrupt an active job,
+and releases it as soon as the place ends.
 
 For each job, a tart place's agent clones the place's image as
 `runner-up-PLACE`, sizes the clone to the job pool's cores and memory (or the
@@ -950,15 +952,18 @@ go, the clone is stopped and deleted.
 > **Experimental.** Apple container places have not yet run a real job (see
 > [Status](#status)).
 
-For each job, an Apple container place's agent starts a guest from the
-place's image as `runner-up-PLACE`, with the job pool's cores and memory (or
-the place's defaults), and `--rm`, so the guest is removed when it stops.
-runner-up's guest program runs in it as root: the agent sends the program on
-the guest's standard input, then the registration on one more line. The
-registration is never in the image, a file, an argument or the container
-configuration's environment, so `container inspect` never shows it. Inside
-the guest it reaches the runner through the runner's environment. The program
-checks the pinned runner's download, runs it as `runner` for one job with the
+For each job, an Apple container place's agent caches and verifies GitHub's
+pinned Linux runner archive on the Mac once (serialized across concurrent
+places), mounts only that archive's folder read-only at `/opt/runner-up-cache`,
+and starts a guest from the place's image as `runner-up-PLACE`, with the job
+pool's cores and memory (or the place's defaults), and `--rm`, so the guest is
+removed when it stops. runner-up's guest program runs in it as root: the agent
+sends the program on the guest's standard input, then the registration on one
+more line. The registration is never in the image, a file, an argument or the
+container configuration's environment, so `container inspect` never shows it.
+Inside the guest it reaches the runner through the runner's environment. The
+program verifies the cached archive against its pin (falling back to a bounded
+download if absent), runs the runner as `runner` for one job with the
 [configured fork policy](#pull-requests-from-forks), and ends. When the place
 runner lets go, the agent deletes the guest; the next job on a place first
 deletes any guest an agent killed outright left.

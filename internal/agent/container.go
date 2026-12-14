@@ -18,12 +18,16 @@ import (
 // "What you need". runner-up's Linux guest program (hyperv-guest.py) runs
 // in it as root: the agent sends the program on the guest's standard input,
 // then the registration on one more line, so neither the image nor
-// `container inspect` ever holds the registration. Nothing of the Mac is
-// shared with the guest.
+// `container inspect` ever holds the registration. Only the verified Linux
+// runner archive's cache folder is mounted read-only into the guest; nothing
+// else of the Mac is shared.
 
 // containerGuestDir is where the bootstrap writes the guest program, and
 // where the guest keeps its fork guard.
-const containerGuestDir = "/opt/runner-up"
+const (
+	containerGuestDir = "/opt/runner-up"
+	containerCacheDir = "/opt/runner-up-cache"
+)
 
 // containerBootstrap is the guest's first program, given as an argument: it
 // reads a length line and that many bytes of standard input, unbuffered so
@@ -53,12 +57,17 @@ os.execv(sys.executable, [sys.executable, path, "stdin"])
 func appleContainerName(place string) string { return "runner-up-" + place }
 
 // appleContainerArgs run the place's guest: no secret is among them.
-func appleContainerArgs(a *AgentRun) []string {
-	return []string{"run", "--interactive", "--rm", "--init",
+// When cacheDir is non-empty, only that verified runner-archive folder is
+// mounted read-only into the guest.
+func appleContainerArgs(a *AgentRun, cacheDir string) []string {
+	args := []string{"run", "--interactive", "--rm", "--init",
 		"--name", appleContainerName(a.Place), "--label", "runner-up.place=" + a.Place,
 		"--cpus", strconv.Itoa(a.Cores), "--memory", strconv.Itoa(a.MemoryMB) + "M",
-		"--user", "0:0", "--entrypoint", "/usr/bin/python3",
-		a.Image, "-c", containerBootstrap(containerGuestDir)}
+		"--user", "0:0", "--entrypoint", "/usr/bin/python3"}
+	if cacheDir != "" && !strings.Contains(cacheDir, ",") {
+		args = append(args, "--mount", "type=bind,source="+cacheDir+",target="+containerCacheDir+",readonly")
+	}
+	return append(args, a.Image, "-c", containerBootstrap(containerGuestDir))
 }
 
 type appleContainerProvider struct{}
@@ -71,7 +80,14 @@ func (p appleContainerProvider) run(ctx context.Context, a *AgentRun, jit string
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command("container", appleContainerArgs(a)...)
+	cacheDir, err := runnerLinuxTarball(ctx, a.StateDir, runnerArch())
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		return err
+	}
+	cmd := exec.Command("container", appleContainerArgs(a, cacheDir)...)
 	cmd.Stdin = strings.NewReader(strconv.Itoa(len(guest)) + "\n" + guest + jit + "\n")
 	cmd.Stdout, cmd.Stderr = out, out
 	if err := cmd.Start(); err != nil {
