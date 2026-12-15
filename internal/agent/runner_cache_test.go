@@ -25,20 +25,15 @@ import (
 
 func overrideRunnerDownload(t *testing.T, baseURL string, stall, overall time.Duration) {
 	t.Helper()
-	oldURL := runnerDownloadURL
-	oldStall := runnerDownloadStallTimeout
-	oldOverall := runnerDownloadTimeout
+	oldURL, oldStall, oldOverall := runnerDownloadURL, runnerDownloadStallTimeout, runnerDownloadTimeout
 	runnerDownloadURL = func(name string) string { return baseURL + "/" + name }
-	runnerDownloadStallTimeout = stall
-	runnerDownloadTimeout = overall
+	runnerDownloadStallTimeout, runnerDownloadTimeout = stall, overall
 	t.Cleanup(func() {
-		runnerDownloadURL = oldURL
-		runnerDownloadStallTimeout = oldStall
-		runnerDownloadTimeout = oldOverall
+		runnerDownloadURL, runnerDownloadStallTimeout, runnerDownloadTimeout = oldURL, oldStall, oldOverall
 	})
 }
 
-func pinLinuxArchive(t *testing.T, arch string, sum string) {
+func pinLinuxArchive(t *testing.T, arch, sum string) {
 	t.Helper()
 	key := "linux-" + arch
 	old, had := runnerSHA256[key]
@@ -50,6 +45,44 @@ func pinLinuxArchive(t *testing.T, arch string, sum string) {
 			delete(runnerSHA256, key)
 		}
 	})
+}
+
+func truncatedServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, rw, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		fmt.Fprint(rw, "HTTP/1.1 200 OK\r\nContent-Length: 5000\r\n\r\npartial")
+		rw.Flush()
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func trickleServer(t *testing.T, step time.Duration) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "1000000")
+		fl, _ := w.(http.Flusher)
+		for range 50 {
+			if _, err := w.Write([]byte("abcdefghij")); err != nil {
+				return
+			}
+			if fl != nil {
+				fl.Flush()
+			}
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(step):
+			}
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
 }
 
 // Intent (README, "Linux guests on a Mac"): concurrent places share one
@@ -82,12 +115,11 @@ func TestRunnerLinuxTarballSingleFlightAndCleanShareDir(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			d, err := runnerLinuxTarball(ctx, stateDir, arch)
-			if err != nil {
+			if d, err := runnerLinuxTarball(ctx, stateDir, arch); err != nil {
 				errs <- err
-				return
+			} else {
+				dirs <- d
 			}
-			dirs <- d
 		}()
 	}
 	wg.Wait()
@@ -101,28 +133,17 @@ func TestRunnerLinuxTarballSingleFlightAndCleanShareDir(t *testing.T) {
 	}
 	shareDir := <-dirs
 	entries, err := os.ReadDir(shareDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 1 || entries[0].Name() != runnerTarballName(arch) {
-		t.Errorf("mounted cache dir holds %v, want only %s", entries, runnerTarballName(arch))
+	if err != nil || len(entries) != 1 || entries[0].Name() != runnerTarballName(arch) {
+		t.Errorf("mounted cache dir holds %v (err %v), want only %s", entries, err, runnerTarballName(arch))
 	}
 
-	// Warm hit makes no HTTP call.
-	if _, err := runnerLinuxTarball(context.Background(), stateDir, arch); err != nil {
-		t.Fatalf("warm cache hit failed: %v", err)
-	}
-	if got := hits.Load(); got != 1 {
-		t.Errorf("warm cache hit triggered download: hits=%d", got)
+	if _, err := runnerLinuxTarball(ctx, stateDir, arch); err != nil || hits.Load() != 1 {
+		t.Errorf("warm cache hit failed (err=%v, hits=%d)", err, hits.Load())
 	}
 
-	// Corrupt cache file is replaced cleanly on next use.
 	os.WriteFile(filepath.Join(shareDir, runnerTarballName(arch)), []byte("corrupt"), 0o644)
-	if _, err := runnerLinuxTarball(context.Background(), stateDir, arch); err != nil {
-		t.Fatalf("corrupt cache recovery failed: %v", err)
-	}
-	if got := hits.Load(); got != 2 {
-		t.Errorf("corrupt cache recovery made %d downloads, want 2", got)
+	if _, err := runnerLinuxTarball(ctx, stateDir, arch); err != nil || hits.Load() != 2 {
+		t.Errorf("corrupt cache recovery failed (err=%v, hits=%d)", err, hits.Load())
 	}
 }
 
@@ -133,24 +154,9 @@ func TestRunnerDownloadAbortsOnStallTrickleAndTruncation(t *testing.T) {
 	pinLinuxArchive(t, arch, strings.Repeat("a", 64))
 
 	t.Run("truncation", func(t *testing.T) {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			hj, ok := w.(http.Hijacker)
-			if !ok {
-				t.Fatal("server does not support hijack")
-			}
-			conn, rw, err := hj.Hijack()
-			if err != nil {
-				return
-			}
-			defer conn.Close()
-			fmt.Fprint(rw, "HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\nshort")
-			rw.Flush()
-		}))
-		defer srv.Close()
-		overrideRunnerDownload(t, srv.URL, 2*time.Second, 5*time.Second)
-		_, err := runnerLinuxTarball(context.Background(), t.TempDir(), arch)
-		if err == nil || (!strings.Contains(err.Error(), "ended early") && !strings.Contains(err.Error(), "unexpected EOF")) {
-			t.Errorf("truncated download returned %v, want early-end/EOF error", err)
+		overrideRunnerDownload(t, truncatedServer(t).URL, 2*time.Second, 5*time.Second)
+		if _, err := runnerLinuxTarball(context.Background(), t.TempDir(), arch); err == nil || !strings.Contains(err.Error(), "unexpected EOF") {
+			t.Errorf("truncated download returned %v, want unexpected EOF", err)
 		}
 	})
 
@@ -167,14 +173,10 @@ func TestRunnerDownloadAbortsOnStallTrickleAndTruncation(t *testing.T) {
 			case <-unblock:
 			}
 		}))
-		defer func() {
-			close(unblock)
-			srv.Close()
-		}()
+		defer func() { close(unblock); srv.Close() }()
 		overrideRunnerDownload(t, srv.URL, 200*time.Millisecond, 5*time.Second)
 		start := time.Now()
-		_, err := runnerLinuxTarball(context.Background(), t.TempDir(), arch)
-		if err == nil {
+		if _, err := runnerLinuxTarball(context.Background(), t.TempDir(), arch); err == nil {
 			t.Fatal("stalled download succeeded")
 		}
 		if elapsed := time.Since(start); elapsed > 2*time.Second {
@@ -183,28 +185,9 @@ func TestRunnerDownloadAbortsOnStallTrickleAndTruncation(t *testing.T) {
 	})
 
 	t.Run("trickle", func(t *testing.T) {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Length", "1000000")
-			fl, _ := w.(http.Flusher)
-			for range 50 {
-				if _, err := w.Write([]byte("x")); err != nil {
-					return
-				}
-				if fl != nil {
-					fl.Flush()
-				}
-				select {
-				case <-r.Context().Done():
-					return
-				case <-time.After(60 * time.Millisecond):
-				}
-			}
-		}))
-		defer srv.Close()
-		overrideRunnerDownload(t, srv.URL, 2*time.Second, 350*time.Millisecond)
+		overrideRunnerDownload(t, trickleServer(t, 60*time.Millisecond).URL, 2*time.Second, 350*time.Millisecond)
 		start := time.Now()
-		_, err := runnerLinuxTarball(context.Background(), t.TempDir(), arch)
-		if err == nil {
+		if _, err := runnerLinuxTarball(context.Background(), t.TempDir(), arch); err == nil {
 			t.Fatal("trickling download succeeded")
 		}
 		if elapsed := time.Since(start); elapsed > 2*time.Second {
@@ -224,9 +207,8 @@ func TestGuestUsesMountedCacheAndHandlesTruncatedAndSlowHTTP(t *testing.T) {
 	}
 	work := t.TempDir()
 	release := filepath.Join(work, "release.tar.gz")
-	pin := standInRunner(t, release)
 	arch := runnerArch()
-	pinLinuxArchive(t, arch, pin)
+	pinLinuxArchive(t, arch, standInRunner(t, release))
 
 	dir := standInContainer(t)
 	place := containerPlace(t)
@@ -246,7 +228,7 @@ func TestGuestUsesMountedCacheAndHandlesTruncatedAndSlowHTTP(t *testing.T) {
 	cmd := testrun.Command(t, py, "-I", "-c", guestHarness, root, "/nonexistent", bootstrap)
 	cmd.Stdin = strings.NewReader(in)
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "Running job: build\nrunner-up guest: the runner ended with 0\n") {
+	if err != nil || !strings.Contains(string(out), "using cached runner") || !strings.Contains(string(out), "Running job: build\nrunner-up guest: the runner ended with 0\n") {
 		t.Fatalf("cached guest failed (%v):\n%s", err, out)
 	}
 	recorded, _ := os.ReadFile(filepath.Join(root, "record"))
@@ -261,7 +243,7 @@ func TestGuestUsesMountedCacheAndHandlesTruncatedAndSlowHTTP(t *testing.T) {
 		t.Errorf("cached guest removed the cached tarball: %v", err)
 	}
 
-	// Corrupt cache file is refused without unpacking or downloading.
+	// Corrupt cache file is refused before logging cache hit or running a runner.
 	badRoot := t.TempDir()
 	badCached := filepath.Join(badRoot, "opt/runner-up-cache", runnerTarballName(arch))
 	os.MkdirAll(filepath.Dir(badCached), 0o755)
@@ -269,14 +251,13 @@ func TestGuestUsesMountedCacheAndHandlesTruncatedAndSlowHTTP(t *testing.T) {
 	cmd = testrun.Command(t, py, "-I", "-c", guestHarness, badRoot, release, bootstrap)
 	cmd.Stdin = strings.NewReader(in)
 	out, err = cmd.CombinedOutput()
-	if ExitCode(err) != 1 || !strings.Contains(string(out), "the cached runner does not match its pin") {
+	if ExitCode(err) != 1 || !strings.Contains(string(out), "does not match its pin") || strings.Contains(string(out), "using cached runner") {
 		t.Errorf("corrupt cache ended with %d:\n%s", ExitCode(err), out)
 	}
 	if _, err := os.Stat(filepath.Join(badRoot, "home/runner/actions-runner/runner.env")); err == nil {
 		t.Error("corrupt cache still ran a runner")
 	}
 
-	// Direct prepare() tests for truncated and trickling HTTP fallback.
 	guestSrc, err := linuxGuest(arch, appleContainerProvider{}.launch(place))
 	if err != nil {
 		t.Fatal(err)
@@ -286,60 +267,25 @@ func TestGuestUsesMountedCacheAndHandlesTruncatedAndSlowHTTP(t *testing.T) {
 	const driver = `import sys
 g = {"__name__": "guest"}
 exec(compile(open(sys.argv[1]).read(), sys.argv[1], "exec"), g)
-g["RUNNER_URL"] = sys.argv[2]
-g["HOME"] = sys.argv[3]
-g["CACHE_DIR"] = sys.argv[4]
-g["DOWNLOAD_STALL_SECONDS"] = float(sys.argv[5])
-g["DOWNLOAD_TIMEOUT_SECONDS"] = float(sys.argv[6])
+g["RUNNER_URL"], g["HOME"], g["CACHE_DIR"] = sys.argv[2:5]
+g["DOWNLOAD_STALL_SECONDS"], g["DOWNLOAD_TIMEOUT_SECONDS"] = float(sys.argv[5]), float(sys.argv[6])
 try:
     g["prepare"]()
 except Exception as e:
     print("failed:", e)
 `
-	truncSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hj := w.(http.Hijacker)
-		conn, rw, err := hj.Hijack()
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		fmt.Fprint(rw, "HTTP/1.1 200 OK\r\nContent-Length: 5000\r\n\r\npartial")
-		rw.Flush()
-	}))
-	defer truncSrv.Close()
 	h1 := filepath.Join(work, "h1")
 	os.MkdirAll(h1, 0o700)
-	out, err = testrun.Command(t, py, "-I", "-c", driver, guestFile, truncSrv.URL+"/runner.tar.gz", h1, filepath.Join(work, "nocache"), "2", "5").CombinedOutput()
+	out, err = testrun.Command(t, py, "-I", "-c", driver, guestFile, truncatedServer(t).URL+"/runner.tar.gz", h1, filepath.Join(work, "nocache"), "2", "5").CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "ended early (7 of 5000 bytes)") {
 		t.Errorf("guest truncation gave (%v): %q", err, out)
 	}
 
-	trickleSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Length", "1000000")
-		fl, _ := w.(http.Flusher)
-		for range 40 {
-			if _, err := w.Write([]byte("abcdefghij")); err != nil {
-				return
-			}
-			if fl != nil {
-				fl.Flush()
-			}
-			select {
-			case <-r.Context().Done():
-				return
-			case <-time.After(100 * time.Millisecond):
-			}
-		}
-	}))
-	defer trickleSrv.Close()
 	h2 := filepath.Join(work, "h2")
 	os.MkdirAll(h2, 0o700)
 	start := time.Now()
-	out, err = testrun.Command(t, py, "-I", "-c", driver, guestFile, trickleSrv.URL+"/runner.tar.gz", h2, filepath.Join(work, "nocache"), "2", "0.5").CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "timed out") {
-		t.Errorf("guest trickle gave (%v): %q", err, out)
-	}
-	if elapsed := time.Since(start); elapsed > 3*time.Second {
-		t.Errorf("guest trickle took %s, want ~0.5s", elapsed)
+	out, err = testrun.Command(t, py, "-I", "-c", driver, guestFile, trickleServer(t, 100*time.Millisecond).URL+"/runner.tar.gz", h2, filepath.Join(work, "nocache"), "2", "0.5").CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "timed out") || time.Since(start) > 3*time.Second {
+		t.Errorf("guest trickle gave (%v, %s): %q", err, time.Since(start), out)
 	}
 }

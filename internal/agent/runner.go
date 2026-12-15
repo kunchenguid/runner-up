@@ -109,32 +109,22 @@ func runnerTarballName(arch string) string {
 	return fmt.Sprintf("actions-runner-linux-%s-%s.tar.gz", arch, runnerVersion)
 }
 
-// runnerDownloadURL, runnerDownloadStallTimeout and runnerDownloadTimeout are
-// package variables so tests can point host downloads at a local stand-in and
-// exercise short timeouts without altering the canonical URL embedded in guests.
 var (
 	runnerDownloadURL          = runnerURL
 	runnerDownloadStallTimeout = 30 * time.Second
 	runnerDownloadTimeout      = 4 * time.Minute
 )
 
-// runnerLinuxTarball returns a directory holding only the verified Linux
-// runner release archive for arch, safe to mount read-only into a container
-// guest. Lock and temp files stay in the parent cache directory.
+// Holds only the verified Linux runner archive so lock and temp files stay out of container mounts.
 func runnerLinuxTarball(ctx context.Context, stateDir, arch string) (string, error) {
 	sum, ok := runnerSHA256["linux-"+arch]
 	if !ok {
 		return "", fmt.Errorf("no Linux runner release for %s", arch)
 	}
-	cacheRoot := filepath.Join(stateDir, "cache")
-	shareDir := filepath.Join(cacheRoot, "linux-"+arch)
-	if abs, err := filepath.Abs(shareDir); err == nil {
-		shareDir = abs
-	}
-	if _, err := runnerDownloadTo(ctx, cacheRoot, shareDir, runnerTarballName(arch), sum); err != nil {
-		return "", err
-	}
-	return shareDir, nil
+	root := filepath.Join(stateDir, "cache")
+	dir, _ := filepath.Abs(filepath.Join(root, "linux-"+arch))
+	_, err := runnerDownloadTo(ctx, root, dir, runnerTarballName(arch), sum)
+	return dir, err
 }
 
 // runnerDownload returns the runner release archive name, kept in cacheDir
@@ -152,7 +142,7 @@ func runnerDownloadTo(ctx context.Context, workDir, destDir, name, sum string) (
 		return "", err
 	}
 	if destDir != workDir {
-		// Readable by any UID inside a read-only container bind mount; workDir stays 0700.
+		// Readable by any guest UID through a read-only bind mount; workDir stays 0700.
 		if err := os.MkdirAll(destDir, 0o755); err != nil {
 			return "", err
 		}
@@ -165,9 +155,7 @@ func runnerDownloadTo(ctx context.Context, workDir, destDir, name, sum string) (
 	if got, err := fileSHA256(path); err == nil && got == sum {
 		return path, nil
 	}
-	dlCtx, cancel := context.WithTimeout(ctx, runnerDownloadTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(dlCtx, http.MethodGet, runnerDownloadURL(name), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, runnerDownloadURL(name), nil)
 	if err != nil {
 		return "", err
 	}
@@ -185,14 +173,9 @@ func runnerDownloadTo(ctx context.Context, workDir, destDir, name, sum string) (
 	}
 	defer os.Remove(tmp.Name())
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(tmp, h), resp.Body)
-	if err != nil {
+	if _, err := io.Copy(io.MultiWriter(tmp, h), resp.Body); err != nil {
 		tmp.Close()
 		return "", fmt.Errorf("download %s: %w", name, err)
-	}
-	if resp.ContentLength >= 0 && n != resp.ContentLength {
-		tmp.Close()
-		return "", fmt.Errorf("download %s: ended early (%d of %d bytes)", name, n, resp.ContentLength)
 	}
 	if err := tmp.Chmod(0o644); err != nil {
 		tmp.Close()
@@ -229,7 +212,7 @@ type deadlineConn struct {
 	readTimeout time.Duration
 }
 
-func (c *deadlineConn) Read(p []byte) (int, error) {
+func (c deadlineConn) Read(p []byte) (int, error) {
 	if c.readTimeout > 0 {
 		_ = c.Conn.SetReadDeadline(time.Now().Add(c.readTimeout))
 	}
@@ -238,23 +221,20 @@ func (c *deadlineConn) Read(p []byte) (int, error) {
 
 func runnerHTTPClient() *http.Client {
 	stall := runnerDownloadStallTimeout
-	dialer := &net.Dialer{Timeout: min(15*time.Second, stall), KeepAlive: 15 * time.Second}
-	return &http.Client{
-		Transport: &http.Transport{
-			Proxy: http.ProxyFromEnvironment,
-			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-				conn, err := dialer.DialContext(ctx, network, addr)
-				if err != nil {
-					return nil, err
-				}
-				return &deadlineConn{Conn: conn, readTimeout: stall}, nil
-			},
-			TLSHandshakeTimeout:   min(15*time.Second, stall),
-			ResponseHeaderTimeout: stall,
-			DisableKeepAlives:     true,
-			DisableCompression:    true,
-		},
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	d := &net.Dialer{Timeout: min(15*time.Second, stall), KeepAlive: 15 * time.Second}
+	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := d.DialContext(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		return deadlineConn{Conn: conn, readTimeout: stall}, nil
 	}
+	tr.TLSHandshakeTimeout = min(15*time.Second, stall)
+	tr.ResponseHeaderTimeout = stall
+	tr.DisableKeepAlives = true
+	tr.DisableCompression = true
+	return &http.Client{Transport: tr, Timeout: runnerDownloadTimeout}
 }
 
 func fileSHA256(path string) (string, error) {

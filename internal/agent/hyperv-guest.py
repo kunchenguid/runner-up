@@ -133,66 +133,36 @@ def registration(fd, announce=True):
 
 
 def prepare(say=None):
-    tarball = None
-    remove_tarball = False
-    archive_name = RUNNER_URL.split("?", 1)[0].rsplit("/", 1)[-1]
-    if archive_name:
-        cached = os.path.join(CACHE_DIR, archive_name)
-        try:
-            with open(cached, "rb") as f:
-                h = hashlib.sha256()
-                while chunk := f.read(1 << 20):
-                    h.update(chunk)
-        except FileNotFoundError:
-            pass
-        else:
-            if h.hexdigest() != RUNNER_SHA256:
-                raise RuntimeError("the cached runner does not match its pin")
-            if say:
-                say("using cached runner")
-            tarball = cached
-    if tarball is None:
+    cached = os.path.join(CACHE_DIR, RUNNER_URL.split("?", 1)[0].rsplit("/", 1)[-1])
+    h = hashlib.sha256()
+    try:
+        with open(cached, "rb") as f:
+            while chunk := f.read(1 << 20):
+                h.update(chunk)
+        tarball = cached
+    except FileNotFoundError:
         tarball = os.path.join(HOME, "runner.tar.gz")
-        remove_tarball = True
-        deadline = time.monotonic() + DOWNLOAD_TIMEOUT_SECONDS
-        h = hashlib.sha256()
-        received = 0
-        expected = None
+        deadline, received = time.monotonic() + DOWNLOAD_TIMEOUT_SECONDS, 0
         with urllib.request.urlopen(RUNNER_URL, timeout=DOWNLOAD_STALL_SECONDS) as r, open(tarball, "wb") as f:
-            headers = getattr(r, "headers", None)
-            cl = headers.get("Content-Length") if headers is not None else None
-            if cl is not None:
-                try:
-                    expected = int(cl)
-                except ValueError:
-                    expected = None
-            sock = getattr(getattr(r, "fp", None), "raw", None)
-            sock = getattr(sock, "_sock", None)
+            expected = int(getattr(r, "headers", {}).get("Content-Length") or 0)
             read_chunk = getattr(r, "read1", r.read)
-            while True:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
+            while chunk := read_chunk(1 << 20):
+                if time.monotonic() > deadline:
                     raise TimeoutError("the runner's download timed out after %ds" % DOWNLOAD_TIMEOUT_SECONDS)
-                if sock is not None:
-                    try:
-                        sock.settimeout(min(DOWNLOAD_STALL_SECONDS, remaining))
-                    except OSError:
-                        pass
-                chunk = read_chunk(1 << 20)
-                if not chunk:
-                    break
                 received += len(chunk)
                 h.update(chunk)
                 f.write(chunk)
-        if expected is not None and received != expected:
+        if expected and received != expected:
             raise RuntimeError("the runner's download ended early (%d of %d bytes)" % (received, expected))
-        if h.hexdigest() != RUNNER_SHA256:
-            raise RuntimeError("the runner's download does not match its pin")
+    if h.hexdigest() != RUNNER_SHA256:
+        raise RuntimeError("the runner's download does not match its pin")
+    if tarball == cached and say:
+        say("using cached runner")
     runner = os.path.join(HOME, "actions-runner")
     shutil.rmtree(runner, ignore_errors=True)
     os.makedirs(runner)
     subprocess.run(["tar", "xzf", tarball, "-C", runner], check=True)
-    if remove_tarball:
+    if tarball != cached:
         os.remove(tarball)
     subprocess.run(["chown", "-R", "runner:runner", runner], check=True)
     if LAUNCH["hook"]:
