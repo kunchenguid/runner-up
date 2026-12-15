@@ -300,6 +300,7 @@ func agentRunPlace(a *AgentRun, p provider, in io.Reader, stdout io.Writer) int 
 		say("place %s finished", a.Place)
 	}
 	cleanUp()
+	stopAwake()
 	s.finish(code)
 	return code
 }

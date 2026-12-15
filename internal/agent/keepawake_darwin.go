@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"sync"
 )
 
 // keepAwakeProgram is overridden by tests; /usr/bin/caffeinate is macOS's
@@ -20,8 +21,11 @@ func keepAwake() func() {
 	if err := cmd.Start(); err != nil {
 		return func() {}
 	}
+	var once sync.Once
 	return func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
+		once.Do(func() {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		})
 	}
 }

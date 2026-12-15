@@ -636,7 +636,7 @@ Besides what `init` and `machine add` write, you can set:
 | `order` | `["waited:60m", "shortest"]` | the [order rules](#order-rules) |
 | `allowForkPullRequests` | `false` | let jobs from forks' pull requests run |
 | `holdWhileGitHubDown` | `false` | experimental: hold every start while GitHub's status page reports an outage of Actions or Git Operations: see [Holding starts while GitHub is down](#holding-starts-while-github-is-down) |
-| `startTimeoutSeconds` | 300 | how long a runner may wait for its job. Then the coordinator removes the runner from its scale set and stops it; a runner GitHub says is running a job keeps it |
+| `startTimeoutSeconds` | 600 | how long a runner may wait for its job. Then the coordinator removes the runner from its scale set and stops it; a runner GitHub says is running a job keeps it |
 | `bootTimeoutSeconds` | 300 | how long a KVM, tart or Hyper-V place may take to boot |
 | `guestCheckSeconds` | 30 | how often a tart place checks its clone has not restarted |
 | `maxJobSeconds` | 21600 | the longest a job may run |
