@@ -312,8 +312,8 @@ places use:
   started (`container system start`), and a Linux image built or pulled on the
   Mac with `/usr/bin/python3`, Bash, tar, the Linux libraries GitHub's runner
   needs, and a user and group named `runner` with `/home/runner` present.
-  GitHub's runner itself need not be in the image; the guest downloads the
-  pinned runner. The runner gets what the image sets in `/etc/environment`,
+  GitHub's runner itself need not be in the image; the agent keeps the
+  pinned runner on the Mac and the guest checks it. The runner gets what the image sets in `/etc/environment`,
   as on a Hyper-V place.
 - **host places** (Linux or a Mac): nothing more. The job runs as the SSH user
   (see [Trade-offs](#trade-offs)).
@@ -1162,8 +1162,8 @@ cannot read. It allows every other job from the repository itself. Set
   own sign-in on machines with KVM places.
 - **Every place but a Docker place downloads the runner.** Each machine
   downloads the runner release once, checks it against a pinned checksum, and
-  keeps it; a Hyper-V VM or an Apple container guest downloads and checks it
-  afresh for each job. The version is pinned (2.338.1), and runners never
+  keeps it; an Apple container guest checks the Mac's copy, and a Hyper-V VM
+  downloads and checks it afresh for each job. The version is pinned (2.338.1), and runners never
   update themselves.
 - **Host places are not fresh.** A host place runs its job as the SSH user,
   in a folder made for the job and removed after it, and ends every process
