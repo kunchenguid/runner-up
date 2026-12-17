@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/kunchenguid/runner-up/internal/agent"
 	"github.com/kunchenguid/runner-up/internal/config"
@@ -183,5 +184,32 @@ func TestDiskFloorShowsInTheWaitLog(t *testing.T) {
 	want := "desk-1: free disk 122 MB at /home/ci/.local/state/runner-up/agent, under the floor 40960 MB"
 	if !strings.Contains(buf.String(), want) {
 		t.Fatalf("the wait log does not say %q:\n%s", want, buf.String())
+	}
+}
+
+// Intent (README, "Free-disk floor"): a reading more than half a minute old
+// keeps the places waiting, so a place never starts on a disk read long
+// before, such as one read while all its places were busy.
+func TestDiskFloorWaitsOnAStaleReading(t *testing.T) {
+	f := loadFixture(t, "waiting-jobs.json")
+	cfg := diskDesk(t.TempDir())
+	launcher := newFakeLauncher()
+	h := newHarness(t, cfg, launcher, map[string]*fakeSet{})
+	h.now = f.Now
+	disk := &diskAgent{}
+	disk.set(61440, nil)
+	h.svc.DiskReader = disk.read
+	h.feed(f)
+	if got := h.placed(); len(got) != 2 {
+		t.Fatalf("places %v run jobs with 61440 MB free, want both", got)
+	}
+	// Both places run, so the machine is not read again. A minute on,
+	// desk-1's job ends before the next reading: the last one is too old to
+	// start a place on.
+	h.now = h.now.Add(time.Minute)
+	launcher.finish(t, "desk-1")
+	want := BusyReason("free disk not read since " + f.Now.Format(time.RFC3339))
+	if _, why := h.svc.PlaceBusy(cfg.Machines[0].Places[0]); why != want {
+		t.Fatalf("desk-1 reads %q, want %q", why, want)
 	}
 }
