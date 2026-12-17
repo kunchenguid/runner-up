@@ -1,0 +1,17 @@
+=== RUN   TestDiskFloorCLIConfigAndStatus
+    disk_e2e_test.go:214: $ runner-up check-config (os= minFreeDiskMB=-1)
+        /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestDiskFloorCLIConfigAndStatus4151526352/001/config.json: machine "box": minFreeDiskMB must not be negative
+    disk_e2e_test.go:214: $ runner-up check-config (os=windows minFreeDiskMB=40960)
+        /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestDiskFloorCLIConfigAndStatus4151526352/001/config.json: machine "box": minFreeDiskMB is read only on Linux and macOS machines
+    disk_e2e_test.go:214: $ runner-up check-config (os= minFreeDiskMB=40960)
+        ok: 1 targets, 1 pools, 1 machines, 1 places
+        box (ci@box): box-1 docker 2 cores 4096 MB; places may reserve 3 of 4 cores and 7168 of 8192 MB, all at once; a place starts only while 40960 MB of disk is free
+    disk_e2e_test.go:235: $ runner-up status (synthetic saved disk reading <nil>)
+        place box-1 on box (docker, 2 cores, 4096 MB) busy (free disk not read yet)
+    disk_e2e_test.go:235: $ runner-up status (synthetic saved disk reading map[at:2026-12-17 19:17:20.147969 +0000 UTC freeMB:40959 path:/synthetic-volume])
+        place box-1 on box (docker, 2 cores, 4096 MB) busy (free disk 40959 MB at /synthetic-volume, under the floor 40960 MB)
+    disk_e2e_test.go:235: $ runner-up status (synthetic saved disk reading map[at:2026-12-17 19:17:20.147974 +0000 UTC freeMB:40960 path:/synthetic-volume])
+        place box-1 on box (docker, 2 cores, 4096 MB) free
+--- PASS: TestDiskFloorCLIConfigAndStatus (15.48s)
+PASS
+ok  	github.com/kunchenguid/runner-up/cmd	15.729s
