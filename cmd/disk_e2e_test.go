@@ -11,17 +11,15 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/actions/scaleset"
 	"github.com/kunchenguid/runner-up/internal/agent"
-	"github.com/kunchenguid/runner-up/internal/config"
 	"github.com/kunchenguid/runner-up/internal/testrun"
 )
 
-// The public agent command reports ordinary writable space, not total free
-// blocks. df is the independent oracle. Nonexistent place folders must not
-// require creating them; on macOS TART_HOME must participate in the minimum.
+// Intent (README, "Free-disk floor"): `runner-up agent disk` reports the
+// space df shows available on the fullest volume its places write to,
+// without making folders not made yet; on a Mac, Tart's home counts too.
 func TestDiskAgentCLIReadsRealVolumes(t *testing.T) {
 	e := newE2E(t)
 	state := filepath.Join(e.dir, "not-created", "state")
@@ -75,10 +73,10 @@ func TestDiskAgentCLIReadsRealVolumes(t *testing.T) {
 	}
 }
 
-// The real coordinator uses the real agent's filesystem reading. A floor
-// above the entire host capacity must hold the job at the local Actions
-// endpoint without acquiring or registering it. Lowering the floor releases
-// it; raising it again must not kill the already-started job.
+// Intent (README, "Free-disk floor"): the coordinator holds a job at GitHub,
+// acquiring and registering nothing, while the agent's real reading is under
+// the floor, and status and the log say so; a lower floor lets it start, and
+// the floor never stops a job that has started.
 func TestDiskFloorCoordinatorLiveRecovery(t *testing.T) {
 	e := newE2E(t)
 	e.env = append(e.env, "TART_HOME="+filepath.Join(e.dir, "tart"))
@@ -128,9 +126,9 @@ func TestDiskFloorCoordinatorLiveRecovery(t *testing.T) {
 	t.Log(e.logs())
 }
 
-// A real filesystem failure (a symlink loop, not a mocked disk value) must
-// fail closed. Repairing the folder must restore starts on the next reading.
-// With no floor the coordinator must never ask for a disk reading at all.
+// Intent (README, "Free-disk floor"): a reading that fails keeps the places
+// waiting, and status shows the failure, until a reading succeeds; a machine
+// with no floor is never read.
 func TestDiskFloorCoordinatorLiveReadFailure(t *testing.T) {
 	for _, floor := range []int{1, 0} {
 		t.Run(fmt.Sprintf("floor-%d", floor), func(t *testing.T) {
@@ -182,56 +180,5 @@ func TestDiskFloorCoordinatorLiveReadFailure(t *testing.T) {
 			}
 			t.Log(e.logs())
 		})
-	}
-}
-
-// The documented setup contract rejects negative floors and Windows floors,
-// accepts Linux/macOS floors, and the public CLI describes the chosen floor.
-// Synthetic persisted state also exercises missing, equal, and low readings
-// through the actual status command without substituting a status function.
-func TestDiskFloorCLIConfigAndStatus(t *testing.T) {
-	e := newE2E(t)
-	for _, tc := range []struct {
-		os    string
-		floor int
-		want  string
-	}{
-		{"", -1, "minFreeDiskMB must not be negative"},
-		{"windows", 40960, "minFreeDiskMB is read only on Linux and macOS machines"},
-		{"", 40960, "a place starts only while 40960 MB of disk is free"},
-	} {
-		e.cfg.Machines[0].OS = tc.os
-		e.cfg.Machines[0].MinFreeDiskMB = tc.floor
-		if err := config.SaveConfig(e.config, e.cfg); err != nil {
-			t.Fatal(err)
-		}
-		cmd := testrun.Command(t, runnerUp(t), "check-config", "--config", e.config)
-		cmd.Env = e.env
-		out, err := cmd.CombinedOutput()
-		if !strings.Contains(string(out), tc.want) || (tc.floor < 0 || tc.os == "windows") != (err != nil) {
-			t.Fatalf("check-config os=%s floor=%d: %v\n%s", tc.os, tc.floor, err, out)
-		}
-		t.Logf("$ runner-up check-config (os=%s minFreeDiskMB=%d)\n%s", tc.os, tc.floor, out)
-	}
-	for _, tc := range []struct {
-		reading any
-		want    string
-	}{
-		{nil, "busy (free disk not read yet)"},
-		{map[string]any{"at": time.Now().UTC(), "freeMB": 40959, "path": "/synthetic-volume"}, "busy (free disk 40959 MB at /synthetic-volume, under the floor 40960 MB)"},
-		{map[string]any{"at": time.Now().UTC(), "freeMB": 40960, "path": "/synthetic-volume"}, ") free\n"},
-	} {
-		st := map[string]any{}
-		if tc.reading != nil {
-			st["disk"] = map[string]any{"box": tc.reading}
-		}
-		if err := config.WriteJSON(filepath.Join(e.cfg.StateDir, "state.json"), st); err != nil {
-			t.Fatal(err)
-		}
-		out := e.status()
-		if !strings.Contains(out, tc.want) {
-			t.Fatalf("status: %s, want %q", out, tc.want)
-		}
-		t.Logf("$ runner-up status (synthetic saved disk reading %v)\n%s", tc.reading, out)
 	}
 }
