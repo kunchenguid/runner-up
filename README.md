@@ -734,19 +734,22 @@ KVM places of 8 GB keeps 4 GB free for its owner with, beside its `places`:
 A machine may set `minFreeDiskMB`: a floor on its live free disk, so no job
 starts on a machine whose disk is nearly full. A VM clone or a job's work
 folder that runs out of room fails, often in a way that does not name the
-disk, and the machine's owner runs out with it. Before a place there starts,
-the coordinator asks the machine's agent how much disk is free right now
-(`runner-up agent disk`), and starts the place only while
+disk, and the machine's owner runs out with it. The coordinator reads the
+machine's free disk through its agent (`runner-up agent disk`), and starts a
+place only while its latest fresh reading says
 
 ```
 free disk >= minFreeDiskMB
 ```
 
 - **Free disk** is what `df` shows available, the space an ordinary process
-  may still write, on the fullest volume the machine's places write to: the
-  agent's state folder, and on a Mac, Tart's home (`TART_HOME`, or
-  `~/.tart`), where a tart place's clone grows. On macOS it leaves out
-  purgeable space the system has not yet freed.
+  may still write. The agent reads the volume holding its state folder and,
+  on a Mac, Tart's home (`TART_HOME`, or `~/.tart`), where a tart place's
+  clone grows, and uses the least free space among them. A folder that does
+  not exist yet is read at its nearest existing parent. Other volumes, such
+  as separate Docker storage or an absolute `workFolder` on another volume,
+  are not checked. On macOS the reading leaves out purgeable space the
+  system has not yet freed.
 - **Below the floor** every place on the machine counts as busy: the job
   waits at GitHub holding nothing. `runner-up status` shows the place as,
   for example, `busy (free disk 11800 MB at /Users/ci/.tart, under the floor
@@ -760,9 +763,10 @@ A place reserves no disk, so the floor holds only new starts: a job that has
 started keeps writing whatever the disk does next. Set the floor to what the
 jobs that may start together on the machine write, with room to spare, read
 from the machine's free disk while they run. The coordinator reads the
-machine on the free-memory floor's cadence, and only while one of its places
-is free. The floor is not set by default and is read only on Linux and macOS
-machines. For example, a Mac whose VM and host places together write up to
+machine on the [free-memory floor's cadence](#free-memory-floor), and only
+while one of its places is free and the machine does not rest. The floor is
+not set by default and is read only on Linux and macOS machines. For example,
+a Mac whose VM and host places together write up to
 30 GB keeps 40 GB free with, beside its `places`:
 
 ```json
