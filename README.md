@@ -756,8 +756,8 @@ free disk >= minFreeDiskMB
   40960 MB)`, the coordinator logs when the machine falls under the floor and
   when it is back over, and a job that waits a minute logs the same reason.
 - **A reading that fails**, such as from an agent older than this setting,
-  keeps the machine's places waiting until one succeeds, and is logged, as
-  does a reading more than half a minute old.
+  keeps the machine's places waiting until one succeeds, and the failure is
+  logged. A reading more than half a minute old also keeps places waiting.
 
 A place reserves no disk, so the floor holds only new starts: a job that has
 started keeps writing whatever the disk does next. Set the floor to what the
@@ -787,8 +787,9 @@ then the listed order, decide as before.
 A place counts as full while it runs a job or a borrow, while its machine is
 unreachable, cools down after a failed start or is held by a drain, while its
 Mac runs as many virtual Macs as macOS allows, and while its machine lacks the
-room for the job, or the free memory its [floor](#free-memory-floor) needs. A job waiting only for room keeps it at the lowest level
-where it waits.
+room for the job, or the free memory its [floor](#free-memory-floor) needs,
+or is held by its [free-disk floor](#free-disk-floor). A job waiting only for
+room keeps it at the lowest level where it waits.
 
 Once a job has waited a minute with no free place, the coordinator logs
 `no free place for a waiting job` with a `why` naming each place serving its

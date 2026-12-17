@@ -187,7 +187,7 @@ type Machine struct {
 	MinAvailableMemoryMB int `json:"minAvailableMemoryMB,omitempty"`
 	// MinFreeDiskMB, when set, is a floor on the machine's live free disk: a
 	// place starts only while its machine's agent reads at least this much
-	// free on the fullest volume its places write to. Places already running
+	// free on every volume it checks (agent.Disk). Places already running
 	// keep running and writing; the floor holds only new starts. Zero reads
 	// nothing.
 	MinFreeDiskMB int `json:"minFreeDiskMB,omitempty"`

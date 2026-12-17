@@ -13,22 +13,10 @@ import (
 	"github.com/kunchenguid/runner-up/internal/config"
 )
 
-// A machine may keep a floor of free disk (config.Machine.MinFreeDiskMB), so
-// a job never starts on a machine whose disk is nearly full: a VM clone or a
-// job's work folder that runs out of room fails, and the machine's owner
-// runs out with it. Before a place there starts, the coordinator holds the
-// machine's latest reading of its free disk against the floor: a place
-// starts only while
-//
-//	free disk >= floor
-//
-// Unlike memory, a place reserves no disk, so the floor holds only new
-// starts: places already running keep writing, and the floor must leave
-// room for what the jobs that may start together will write. Below the
-// floor the place is busy, so the job waits at GitHub holding nothing. A
-// missing, failed or stale reading keeps the machine's places waiting until
-// one succeeds, as the free-memory floor does (memfloor.go), on the same
-// cadence.
+// The free-disk floor's user contract is in README.md, "Free-disk floor".
+// Missing, failed or stale readings fail closed, using the free-memory
+// reader's cadence and freshness bounds (memfloor.go). Unlike memory, disk
+// is not reserved per place: the check only gates new starts.
 
 // diskReader reads machine m's free disk.
 type diskReader func(ctx context.Context, m config.Machine) (agent.Disk, error)

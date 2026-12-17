@@ -12,16 +12,16 @@ import (
 // owner keeps free (config.Machine.MinFreeDiskMB). It is a reading, not a
 // size: the coordinator only holds places back by it.
 type Disk struct {
-	// FreeMB is the space an ordinary process may still write on the
-	// fullest volume its places write to.
+	// FreeMB is the least space an ordinary process may still write among
+	// the volumes checked by diskFolders.
 	FreeMB int `json:"freeMB"`
 	// Path is a folder on that volume.
 	Path string `json:"path"`
 }
 
-// diskFolders are the folders the places here write to: the agent's state
-// folder, which holds every place's folder and a KVM place's disk, and on a
-// Mac, Tart's home, where a tart place's clone grows.
+// diskFolders checks the agent's state folder and, on a Mac, Tart's home.
+// Separate Docker storage and absolute work folders on other volumes are
+// not covered; see README.md, "Free-disk floor", for the coverage contract.
 func diskFolders(stateDir string) []string {
 	folders := []string{stateDir}
 	if runtime.GOOS == "darwin" {
