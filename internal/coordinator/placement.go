@@ -29,6 +29,7 @@ func (s *Service) Place(ctx context.Context) {
 	s.forgetClosedRuns(ctx)
 	s.refreshVMs(ctx)
 	s.refreshMemory(ctx)
+	s.refreshDisk(ctx)
 	s.refreshOutage(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()

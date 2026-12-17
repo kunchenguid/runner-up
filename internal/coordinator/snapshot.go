@@ -180,7 +180,8 @@ func (s *Service) Reservation(p config.Place) config.Share {
 // place is also busy while its size does not fit beside the other runs, within the
 // machine's budget less the owner's room, or under its free-memory floor
 // (memfloor.go). A tart place is
-// also busy while its Mac runs as many macOS VMs as it may (vmlimit.go). A
+// also busy while its Mac runs as many macOS VMs as it may (vmlimit.go), and
+// any place while its machine's free disk is under its floor (diskfloor.go). A
 // lock that cannot be read counts busy, so a broken reader never starts a
 // second job in a place.
 func (s *Service) PlaceBusy(p config.Place) (bool, BusyReason) {
@@ -220,6 +221,9 @@ func (v *snapshot) busy(p config.Place, resources bool) (bool, BusyReason) {
 		}
 	}
 	if why := v.vmLimitFull(p); why != "" {
+		return true, BusyReason(why)
+	}
+	if why := v.underDiskFloor(v.s.Cfg.Machine(p.Machine)); why != "" {
 		return true, BusyReason(why)
 	}
 	return false, ""

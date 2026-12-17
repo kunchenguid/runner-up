@@ -649,7 +649,8 @@ pool reserves that size, whichever place runs it. It replaces the place's
 `cores` and `memoryMB`, including the container or VM limits. A pool without a
 size keeps the place's existing size. `check-config` rejects partial sizes
 and sizes that never fit a machine serving the pool, after its owner's room. A machine
-may also keep a [free-memory floor](#free-memory-floor) for its owner.
+may also keep a [free-memory floor](#free-memory-floor) for its owner, and a
+[free-disk floor](#free-disk-floor).
 
 A host job is not held to its reservation by the operating system. Jobs receive
 `RUNNER_UP_CORES` and `RUNNER_UP_MEMORY_MB`; use them to set worker counts and
@@ -726,6 +727,46 @@ KVM places of 8 GB keeps 4 GB free for its owner with, beside its `places`:
 ```json
 {"name": "desk", "ssh": ["ci@desk"], "cores": 16, "memoryMB": 32768, "roomCores": 4, "roomMemoryMB": 16384,
  "minAvailableMemoryMB": 4096}
+```
+
+### Free-disk floor
+
+A machine may set `minFreeDiskMB`: a floor on its live free disk, so no job
+starts on a machine whose disk is nearly full. A VM clone or a job's work
+folder that runs out of room fails, often in a way that does not name the
+disk, and the machine's owner runs out with it. Before a place there starts,
+the coordinator asks the machine's agent how much disk is free right now
+(`runner-up agent disk`), and starts the place only while
+
+```
+free disk >= minFreeDiskMB
+```
+
+- **Free disk** is what `df` shows available, the space an ordinary process
+  may still write, on the fullest volume the machine's places write to: the
+  agent's state folder, and on a Mac, Tart's home (`TART_HOME`, or
+  `~/.tart`), where a tart place's clone grows. On macOS it leaves out
+  purgeable space the system has not yet freed.
+- **Below the floor** every place on the machine counts as busy: the job
+  waits at GitHub holding nothing. `runner-up status` shows the place as,
+  for example, `busy (free disk 11800 MB at /Users/ci/.tart, under the floor
+  40960 MB)`, the coordinator logs when the machine falls under the floor and
+  when it is back over, and a job that waits a minute logs the same reason.
+- **A reading that fails**, such as from an agent older than this setting,
+  keeps the machine's places waiting until one succeeds, and is logged, as
+  does a reading more than half a minute old.
+
+A place reserves no disk, so the floor holds only new starts: a job that has
+started keeps writing whatever the disk does next. Set the floor to what the
+jobs that may start together on the machine write, with room to spare, read
+from the machine's free disk while they run. The coordinator reads the
+machine on the free-memory floor's cadence, and only while one of its places
+is free. The floor is not set by default and is read only on Linux and macOS
+machines. For example, a Mac whose VM and host places together write up to
+30 GB keeps 40 GB free with, beside its `places`:
+
+```json
+{"name": "mac", "cores": 14, "memoryMB": 65536, "minFreeDiskMB": 40960}
 ```
 
 ### Priority levels
