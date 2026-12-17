@@ -30,7 +30,7 @@ func TestEveryPlaceStartsItsRunnerWithTheForkGuardUnlessForksAreAllowed(t *testi
 		config.ProviderKVM:  func(a *AgentRun, l runnerLaunch) string { return kvmScript(l) },
 		config.ProviderTart: func(a *AgentRun, l runnerLaunch) string { return tartScript(l) },
 		config.ProviderAccount: func(a *AgentRun, l runnerLaunch) string {
-			return string(accountJobFiles(`C:\runner-up\cache\actions-runner-win-x64-2.338.1.zip`, runnerWindowsSHA256["x64"], a.Self,
+			return string(accountJobFiles(`C:\runner-up\cache\`+runnerZipName("x64"), runnerWindowsSHA256["x64"], a.Self,
 				JobRequest{Cores: a.Cores, MemoryMB: a.MemoryMB, AllowForks: a.AllowForks})[startFile])
 		},
 		config.ProviderHyperV:    linuxGuestHanded,
