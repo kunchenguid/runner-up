@@ -1,0 +1,130 @@
+=== RUN   TestDiskAgentCLIReadsRealVolumes
+    disk_e2e_test.go:56: $ df -kP /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestDiskAgentCLIReadsRealVolumes3211950507/001
+        Filesystem   1024-blocks      Used Available Capacity  Mounted on
+        /dev/disk3s5   971350180 901606080  24589172    98%    /System/Volumes/Data
+    disk_e2e_test.go:69: $ runner-up agent disk (XDG_STATE_HOME=/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestDiskAgentCLIReadsRealVolumes3211950507/001/not-created/state TART_HOME=/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestDiskAgentCLIReadsRealVolumes3211950507/001/not-created/tart)
+        {"freeMB":24012,"path":"/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestDiskAgentCLIReadsRealVolumes3211950507/001/not-created/state/runner-up/agent"}
+    disk_e2e_test.go:56: $ df -kP /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestDiskAgentCLIReadsRealVolumes3211950507/001
+        Filesystem   1024-blocks      Used Available Capacity  Mounted on
+        /dev/disk3s5   971350180 901606108  24589144    98%    /System/Volumes/Data
+    disk_e2e_test.go:56: $ df -kP /dev
+        Filesystem 1024-blocks Used Available Capacity  Mounted on
+        devfs              230  230         0   100%    /dev
+    disk_e2e_test.go:69: $ runner-up agent disk (XDG_STATE_HOME=/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestDiskAgentCLIReadsRealVolumes3211950507/001/not-created/state TART_HOME=/dev)
+        {"freeMB":0,"path":"/dev"}
+--- PASS: TestDiskAgentCLIReadsRealVolumes (2.57s)
+=== RUN   TestDiskFloorCoordinatorLiveRecovery
+    disk_e2e_test.go:99: Below floor: acquired=0 registered=0 lockHeld=false
+        $ runner-up status
+        place box-1 on box (docker, 2 cores, 4096 MB) busy (free disk 24028 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestDiskFloorCoordinatorLiveRecovery1471822530/001/machine/runner-up/agent, under the floor 1125899906842624 MB)
+        waiting octo-org/app ru-linux "verify / linux" since 2026-12-17T11:27:12-08:00
+    disk_e2e_test.go:120: Recovered: acquired=[9101] registered=1; raised floor again, running PID 50704 remains alive
+        $ runner-up status
+        place box-1 on box (docker, 2 cores, 4096 MB) busy (job): octo-org/app "verify / linux" running
+        starting octo-org/app ru-linux "verify / linux" in box-1
+    disk_e2e_test.go:126: --- coordinator-1.log
+        time=2026-12-17T11:28:12.632-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=1 machines=1 places=1
+        time=2026-12-17T11:28:12.636-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-17T11:28:12.639-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 assigned=false queued=2026-12-17T19:27:12Z
+        time=2026-12-17T11:28:12.710-08:00 level=WARN msg="the machine's free disk is under its floor; its places wait" machine=box freeMB=24028 floorMB=1125899906842624 path=/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestDiskFloorCoordinatorLiveRecovery1471822530/001/machine/runner-up/agent
+        time=2026-12-17T11:28:16.161-08:00 level=INFO msg="applied the changed setup" machines=~box
+        time=2026-12-17T11:28:16.179-08:00 level=INFO msg=placed place=box-1 machine=box repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 runner=runner-up-box-1-1797535696 waited=1m4s
+        time=2026-12-17T11:28:17.887-08:00 level=INFO msg="applied the changed setup" machines=~box
+        time=2026-12-17T11:28:20.943-08:00 level=INFO msg="place finished" place=box-1 exit=0
+        time=2026-12-17T11:28:20.976-08:00 level=INFO msg="runner-up stopping; running jobs carry on"
+        time=2026-12-17T11:28:20.976-08:00 level=INFO msg="scale set session closed" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-17T11:28:20.976-08:00 level=INFO msg="scale set listeners stopped"
+        --- box-1-20261217T192816Z.log
+        time=2026-12-17T11:28:16.238-08:00 level=INFO msg="agent started" place=box-1 machine=box provider=docker pool=ru-linux
+        runner-up agent: making place box-1 with docker (2 cores, 4096 MB)
+        √ Connected to GitHub
+        Listening for Jobs
+        Running job: build
+        time=2026-12-17T11:28:16.817-08:00 level=INFO msg="job reached the runner" place=box-1 job=build
+        Job build completed with result: Succeeded
+        runner-up agent: place box-1 finished
+        time=2026-12-17T11:28:20.941-08:00 level=INFO msg="agent ended" place=box-1 exit=0 job=true
+        --- ssh.log
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/runner-up-test-3045134169/runner-up-a' 'agent' 'clean' '--provider' 'docker' '--place' 'box-1'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/runner-up-test-3045134169/runner-up-a' 'agent' 'disk'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/runner-up-test-3045134169/runner-up-a' 'agent' 'run' '--provider' 'docker' '--place' 'box-1' '--cores' '2' '--memory' '4096' '--boot-timeout' '300'
+        --- docker.log
+        rm -f runner-up-box-1
+        rm -f runner-up-box-1
+        run --rm -i --name runner-up-box-1 --label runner-up.place=box-1 --cpus 2 --memory 4096m -v /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/runner-up-test-3045134169/runner-up-a:/opt/runner-up/runner-up:ro -v /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestDiskFloorCoordinatorLiveRecovery1471822530/001/machine/runner-up/agent/places/box-1/fork-guard.sh:/opt/runner-up/fork-guard.sh:ro -e ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/runner-up/fork-guard.sh -e RUNNER_UP_CORES=2 -e RUNNER_UP_MEMORY_MB=4096 --entrypoint /bin/sh ghcr.io/actions/actions-runner:2.338.1 -c read -r ACTIONS_RUNNER_INPUT_JITCONFIG && export ACTIONS_RUNNER_INPUT_JITCONFIG && exec "$@" runner-up ~/run.sh
+        rm -f runner-up-box-1
+        
+--- PASS: TestDiskFloorCoordinatorLiveRecovery (9.07s)
+=== RUN   TestDiskFloorCoordinatorLiveReadFailure
+=== RUN   TestDiskFloorCoordinatorLiveReadFailure/floor-1
+    disk_e2e_test.go:159: Unread disk: acquired=0 registered=0 lockHeld=false
+        $ runner-up status
+        place box-1 on box (docker, 2 cores, 4096 MB) busy (free disk unread: exit status 1 stat /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestDiskFloorCoordinatorLiveReadFailurefloor-12298042119/001/tart-loop: too many levels of symbolic links)
+        waiting octo-org/app ru-linux "verify / linux" since 2026-12-17T11:27:21-08:00
+    disk_e2e_test.go:181: --- coordinator-1.log
+        time=2026-12-17T11:28:21.455-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=1 machines=1 places=1
+        time=2026-12-17T11:28:21.458-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-17T11:28:21.459-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 assigned=false queued=2026-12-17T19:27:21Z
+        time=2026-12-17T11:28:21.492-08:00 level=WARN msg="could not read the machine's free disk; its places wait until a reading succeeds" machine=box err="exit status 1 stat /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestDiskFloorCoordinatorLiveReadFailurefloor-12298042119/001/tart-loop: too many levels of symbolic links"
+        time=2026-12-17T11:28:31.528-08:00 level=INFO msg="the machine's free disk reads again" machine=box freeMB=23920
+        time=2026-12-17T11:28:31.538-08:00 level=INFO msg=placed place=box-1 machine=box repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 runner=runner-up-box-1-1797535711 waited=1m10s
+        time=2026-12-17T11:28:31.917-08:00 level=INFO msg="place finished" place=box-1 exit=0
+        time=2026-12-17T11:28:31.933-08:00 level=INFO msg="runner-up stopping; running jobs carry on"
+        time=2026-12-17T11:28:31.933-08:00 level=INFO msg="scale set session closed" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-17T11:28:31.933-08:00 level=INFO msg="scale set listeners stopped"
+        --- box-1-20261217T192831Z.log
+        time=2026-12-17T11:28:31.552-08:00 level=INFO msg="agent started" place=box-1 machine=box provider=docker pool=ru-linux
+        runner-up agent: making place box-1 with docker (2 cores, 4096 MB)
+        √ Connected to GitHub
+        Listening for Jobs
+        Running job: build
+        time=2026-12-17T11:28:31.898-08:00 level=INFO msg="job reached the runner" place=box-1 job=build
+        Job build completed with result: Succeeded
+        runner-up agent: place box-1 finished
+        time=2026-12-17T11:28:31.915-08:00 level=INFO msg="agent ended" place=box-1 exit=0 job=true
+        --- ssh.log
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/runner-up-test-3045134169/runner-up-a' 'agent' 'clean' '--provider' 'docker' '--place' 'box-1'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/runner-up-test-3045134169/runner-up-a' 'agent' 'disk'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/runner-up-test-3045134169/runner-up-a' 'agent' 'disk'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/runner-up-test-3045134169/runner-up-a' 'agent' 'run' '--provider' 'docker' '--place' 'box-1' '--cores' '2' '--memory' '4096' '--boot-timeout' '300'
+        --- docker.log
+        rm -f runner-up-box-1
+        rm -f runner-up-box-1
+        run --rm -i --name runner-up-box-1 --label runner-up.place=box-1 --cpus 2 --memory 4096m -v /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/runner-up-test-3045134169/runner-up-a:/opt/runner-up/runner-up:ro -v /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestDiskFloorCoordinatorLiveReadFailurefloor-12298042119/001/machine/runner-up/agent/places/box-1/fork-guard.sh:/opt/runner-up/fork-guard.sh:ro -e ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/runner-up/fork-guard.sh -e RUNNER_UP_CORES=2 -e RUNNER_UP_MEMORY_MB=4096 --entrypoint /bin/sh ghcr.io/actions/actions-runner:2.338.1 -c read -r ACTIONS_RUNNER_INPUT_JITCONFIG && export ACTIONS_RUNNER_INPUT_JITCONFIG && exec "$@" runner-up ~/run.sh
+        rm -f runner-up-box-1
+        
+=== RUN   TestDiskFloorCoordinatorLiveReadFailure/floor-0
+    disk_e2e_test.go:171: No floor: registered a runner without any agent disk command or persisted disk reading
+    disk_e2e_test.go:181: --- coordinator-1.log
+        time=2026-12-17T11:28:32.540-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=1 machines=1 places=1
+        time=2026-12-17T11:28:32.552-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-17T11:28:32.557-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 assigned=false queued=2026-12-17T19:27:32Z
+        time=2026-12-17T11:28:32.560-08:00 level=INFO msg=placed place=box-1 machine=box repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 runner=runner-up-box-1-1797535712 waited=1m0s
+        time=2026-12-17T11:28:32.934-08:00 level=INFO msg="place finished" place=box-1 exit=0
+        time=2026-12-17T11:28:32.967-08:00 level=INFO msg="runner-up stopping; running jobs carry on"
+        time=2026-12-17T11:28:32.967-08:00 level=INFO msg="scale set session closed" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-17T11:28:32.967-08:00 level=INFO msg="scale set listeners stopped"
+        --- box-1-20261217T192832Z.log
+        time=2026-12-17T11:28:32.568-08:00 level=INFO msg="agent started" place=box-1 machine=box provider=docker pool=ru-linux
+        runner-up agent: making place box-1 with docker (2 cores, 4096 MB)
+        √ Connected to GitHub
+        Listening for Jobs
+        Running job: build
+        time=2026-12-17T11:28:32.899-08:00 level=INFO msg="job reached the runner" place=box-1 job=build
+        Job build completed with result: Succeeded
+        runner-up agent: place box-1 finished
+        time=2026-12-17T11:28:32.931-08:00 level=INFO msg="agent ended" place=box-1 exit=0 job=true
+        --- ssh.log
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/runner-up-test-3045134169/runner-up-a' 'agent' 'clean' '--provider' 'docker' '--place' 'box-1'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/runner-up-test-3045134169/runner-up-a' 'agent' 'run' '--provider' 'docker' '--place' 'box-1' '--cores' '2' '--memory' '4096' '--boot-timeout' '300'
+        --- docker.log
+        rm -f runner-up-box-1
+        rm -f runner-up-box-1
+        run --rm -i --name runner-up-box-1 --label runner-up.place=box-1 --cpus 2 --memory 4096m -v /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/runner-up-test-3045134169/runner-up-a:/opt/runner-up/runner-up:ro -v /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestDiskFloorCoordinatorLiveReadFailurefloor-02104532228/001/machine/runner-up/agent/places/box-1/fork-guard.sh:/opt/runner-up/fork-guard.sh:ro -e ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/runner-up/fork-guard.sh -e RUNNER_UP_CORES=2 -e RUNNER_UP_MEMORY_MB=4096 --entrypoint /bin/sh ghcr.io/actions/actions-runner:2.338.1 -c read -r ACTIONS_RUNNER_INPUT_JITCONFIG && export ACTIONS_RUNNER_INPUT_JITCONFIG && exec "$@" runner-up ~/run.sh
+        rm -f runner-up-box-1
+        
+--- PASS: TestDiskFloorCoordinatorLiveReadFailure (11.98s)
+    --- PASS: TestDiskFloorCoordinatorLiveReadFailure/floor-1 (10.96s)
+    --- PASS: TestDiskFloorCoordinatorLiveReadFailure/floor-0 (1.03s)
+PASS
+ok  	github.com/kunchenguid/runner-up/cmd	23.867s

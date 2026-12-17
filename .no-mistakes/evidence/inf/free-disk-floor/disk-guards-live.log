@@ -1,0 +1,75 @@
+=== RUN   TestDiskFloorConfigCLI
+=== RUN   TestDiskFloorConfigCLI/negative
+    disk_guard_e2e_test.go:57: $ runner-up check-config (OS= minFreeDiskMB=-1)
+        /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestDiskFloorConfigCLInegative628729154/001/config.json: machine "box": minFreeDiskMB must not be negative
+=== RUN   TestDiskFloorConfigCLI/windows-floor
+    disk_guard_e2e_test.go:57: $ runner-up check-config (OS=windows minFreeDiskMB=40960)
+        /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestDiskFloorConfigCLIwindows-floor4127612842/001/config.json: machine "box": minFreeDiskMB is read only on Linux and macOS machines
+=== RUN   TestDiskFloorConfigCLI/windows-disabled
+    disk_guard_e2e_test.go:57: $ runner-up check-config (OS=windows minFreeDiskMB=0)
+        ok: 1 targets, 1 pools, 1 machines, 1 places
+        box (ci@box): box-1 account 2 cores 4096 MB; places may reserve 3 of 4 cores and 7168 of 8192 MB, all at once
+=== RUN   TestDiskFloorConfigCLI/unix
+    disk_guard_e2e_test.go:57: $ runner-up check-config (OS= minFreeDiskMB=40960)
+        ok: 1 targets, 1 pools, 1 machines, 1 places
+        box (ci@box): box-1 docker 2 cores 4096 MB; places may reserve 3 of 4 cores and 7168 of 8192 MB, all at once; a place starts only while 40960 MB of disk is free
+--- PASS: TestDiskFloorConfigCLI (1.77s)
+    --- PASS: TestDiskFloorConfigCLI/negative (1.09s)
+    --- PASS: TestDiskFloorConfigCLI/windows-floor (0.23s)
+    --- PASS: TestDiskFloorConfigCLI/windows-disabled (0.23s)
+    --- PASS: TestDiskFloorConfigCLI/unix (0.23s)
+=== RUN   TestDiskFloorCoordinatorLiveStaleReading
+    disk_guard_e2e_test.go:104: Registration 1: real agent disk commands=1
+    disk_guard_e2e_test.go:104: Registration 2: real agent disk commands=2
+    disk_guard_e2e_test.go:143: --- coordinator-1.log
+        time=2026-12-17T11:31:58.063-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=1 machines=1 places=2
+        time=2026-12-17T11:31:58.067-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-17T11:31:58.068-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 assigned=false queued=2026-12-17T19:30:57Z
+        time=2026-12-17T11:31:58.068-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 assigned=false queued=2026-12-17T19:30:57Z
+        time=2026-12-17T11:32:30.128-08:00 level=INFO msg=placed place=box-1 machine=box repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 runner=runner-up-box-1-1797535918 waited=1m0s
+        time=2026-12-17T11:32:30.174-08:00 level=INFO msg=placed place=box-2 machine=box repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 runner=runner-up-box-2-1797535950 waited=1m32s
+        time=2026-12-17T11:32:30.470-08:00 level=INFO msg="place finished" place=box-2 exit=0
+        time=2026-12-17T11:32:30.484-08:00 level=INFO msg="place finished" place=box-1 exit=0
+        time=2026-12-17T11:32:30.525-08:00 level=INFO msg="runner-up stopping; running jobs carry on"
+        time=2026-12-17T11:32:30.531-08:00 level=INFO msg="scale set session closed" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-17T11:32:30.531-08:00 level=INFO msg="scale set listeners stopped"
+        --- box-1-20261217T193230Z.log
+        time=2026-12-17T11:32:30.173-08:00 level=INFO msg="agent started" place=box-1 machine=box provider=docker pool=ru-linux
+        runner-up agent: making place box-1 with docker (2 cores, 4096 MB)
+        √ Connected to GitHub
+        Listening for Jobs
+        Running job: build
+        time=2026-12-17T11:32:30.468-08:00 level=INFO msg="job reached the runner" place=box-1 job=build
+        Job build completed with result: Succeeded
+        runner-up agent: place box-1 finished
+        time=2026-12-17T11:32:30.483-08:00 level=INFO msg="agent ended" place=box-1 exit=0 job=true
+        --- box-2-20261217T193230Z.log
+        time=2026-12-17T11:32:30.187-08:00 level=INFO msg="agent started" place=box-2 machine=box provider=docker pool=ru-linux
+        runner-up agent: making place box-2 with docker (2 cores, 4096 MB)
+        √ Connected to GitHub
+        Listening for Jobs
+        Running job: build
+        time=2026-12-17T11:32:30.456-08:00 level=INFO msg="job reached the runner" place=box-2 job=build
+        Job build completed with result: Succeeded
+        runner-up agent: place box-2 finished
+        time=2026-12-17T11:32:30.469-08:00 level=INFO msg="agent ended" place=box-2 exit=0 job=true
+        --- ssh.log
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/runner-up-test-607447640/runner-up-a' 'agent' 'clean' '--provider' 'docker' '--place' 'box-1'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/runner-up-test-607447640/runner-up-a' 'agent' 'clean' '--provider' 'docker' '--place' 'box-2'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/runner-up-test-607447640/runner-up-a' 'agent' 'disk'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/runner-up-test-607447640/runner-up-a' 'agent' 'disk'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/runner-up-test-607447640/runner-up-a' 'agent' 'run' '--provider' 'docker' '--place' 'box-1' '--cores' '2' '--memory' '4096' '--boot-timeout' '300'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/runner-up-test-607447640/runner-up-a' 'agent' 'run' '--provider' 'docker' '--place' 'box-2' '--cores' '2' '--memory' '4096' '--boot-timeout' '300'
+        --- docker.log
+        rm -f runner-up-box-1
+        rm -f runner-up-box-2
+        rm -f runner-up-box-1
+        run --rm -i --name runner-up-box-1 --label runner-up.place=box-1 --cpus 2 --memory 4096m -v /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/runner-up-test-607447640/runner-up-a:/opt/runner-up/runner-up:ro -v /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestDiskFloorCoordinatorLiveStaleReading798297971/001/machine/runner-up/agent/places/box-1/fork-guard.sh:/opt/runner-up/fork-guard.sh:ro -e ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/runner-up/fork-guard.sh -e RUNNER_UP_CORES=2 -e RUNNER_UP_MEMORY_MB=4096 --entrypoint /bin/sh ghcr.io/actions/actions-runner:2.338.1 -c read -r ACTIONS_RUNNER_INPUT_JITCONFIG && export ACTIONS_RUNNER_INPUT_JITCONFIG && exec "$@" runner-up ~/run.sh
+        rm -f runner-up-box-2
+        run --rm -i --name runner-up-box-2 --label runner-up.place=box-2 --cpus 2 --memory 4096m -v /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/runner-up-test-607447640/runner-up-a:/opt/runner-up/runner-up:ro -v /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestDiskFloorCoordinatorLiveStaleReading798297971/001/machine/runner-up/agent/places/box-2/fork-guard.sh:/opt/runner-up/fork-guard.sh:ro -e ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/runner-up/fork-guard.sh -e RUNNER_UP_CORES=2 -e RUNNER_UP_MEMORY_MB=4096 --entrypoint /bin/sh ghcr.io/actions/actions-runner:2.338.1 -c read -r ACTIONS_RUNNER_INPUT_JITCONFIG && export ACTIONS_RUNNER_INPUT_JITCONFIG && exec "$@" runner-up ~/run.sh
+        rm -f runner-up-box-2
+        rm -f runner-up-box-1
+        
+--- PASS: TestDiskFloorCoordinatorLiveStaleReading (32.82s)
+PASS
+ok  	github.com/kunchenguid/runner-up/cmd	34.799s
