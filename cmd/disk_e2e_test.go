@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/actions/scaleset"
 	"github.com/kunchenguid/runner-up/internal/agent"
@@ -120,6 +121,80 @@ func TestDiskFloorCoordinatorLiveRecovery(t *testing.T) {
 	t.Logf("Recovered: acquired=%v registered=%d; raised floor again, running PID %d remains alive\n$ runner-up status\n%s", seen.acquired, len(seen.jits), pid, e.status())
 	e.endJob(pid)
 	e.eventually("the completed job frees its place", func() bool { return !e.busy() })
+	if code := e.stop(); code != 0 {
+		t.Fatalf("coordinator exit=%d\n%s", code, e.logs())
+	}
+	t.Log(e.logs())
+}
+
+// Intent (README, "Free-disk floor"): after a busy place lets its last
+// successful reading age past thirty seconds, a waiting job must not reuse
+// that reading when the disk command becomes unavailable. The oracle is
+// zero new acquisitions and registrations until a real agent read succeeds.
+func TestDiskFloorCoordinatorLiveStaleReading(t *testing.T) {
+	e := newE2E(t)
+	e.env = append(e.env, "TART_HOME="+filepath.Join(e.dir, "tart"))
+	e.cfg.Machines[0].MinFreeDiskMB = 1
+	e.save()
+	// Only the disk transport fails after the marker appears. All other
+	// commands still execute the real agent, including the active job.
+	ssh := strings.Replace(fakeSSH, "cd \"$HOME\"", `case "$last" in
+*"'agent' 'disk'"*)
+  if [ -e "$E2E_DIR/disk-offline" ]; then
+    echo 'disk command temporarily unavailable' >&2
+    exit 1
+  fi
+  ;;
+esac
+cd "$HOME"`, 1)
+	if err := os.WriteFile(filepath.Join(e.dir, "bin", "ssh"), []byte(ssh), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e.actions.send(scaleset.JobAvailable{JobMessageBase: jobMessage(verifyJob(t), scaleset.MessageTypeJobAvailable)})
+	e.serve()
+	e.eventually("the first runner starts", func() bool { pid, _ := e.container(); return pid > 0 })
+	pid, _ := e.container()
+	e.startJob(pid)
+	e.eventually("the first job is running", func() bool { r, ok := e.placeRun(); return ok && r.Started })
+	first := e.saved().Disk["box"]
+	if first.At.IsZero() || first.Err != "" || first.FreeMB < 1 {
+		t.Fatalf("no initial successful real disk reading: %+v", first)
+	}
+	if err := os.WriteFile(filepath.Join(e.dir, "disk-offline"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Wall-clock aging exercises the real freshness bound, not a fake clock.
+	if wait := time.Until(first.At.Add(32 * time.Second)); wait > 0 {
+		time.Sleep(wait)
+	}
+	if got := e.saved().Disk["box"]; !got.At.Equal(first.At) {
+		t.Fatalf("disk was read while the only place was busy: first=%+v latest=%+v", first, got)
+	}
+	job := jobMessage(verifyJob(t), scaleset.MessageTypeJobAvailable)
+	job.RunnerRequestID++
+	e.actions.send(scaleset.JobAvailable{JobMessageBase: job})
+	e.endJob(pid)
+	e.eventually("the second job waits on a failed refresh", func() bool {
+		return !e.busy() && len(e.waiting()) == 1 && e.saved().Disk["box"].Err != ""
+	})
+	e.passes(2)
+	seen := e.actions.read()
+	if len(seen.acquired) != 1 || len(seen.jits) != 1 {
+		t.Fatalf("stale success admitted another job: acquisitions=%v registrations=%d", seen.acquired, len(seen.jits))
+	}
+	t.Logf("Initial real disk reading: %+v; age=%s. After the first job ends, acquisitions=%v registrations=%d (no second acquisition).\n$ runner-up status\n%s", first, time.Since(first.At), seen.acquired, len(seen.jits), e.status())
+	if err := os.Remove(filepath.Join(e.dir, "disk-offline")); err != nil {
+		t.Fatal(err)
+	}
+	e.eventually("the second runner starts after a real disk refresh", func() bool { pid, _ := e.container(); return pid > 0 })
+	pid, _ = e.container()
+	seen = e.actions.read()
+	if len(seen.acquired) != 2 || len(seen.jits) != 2 {
+		t.Fatalf("second job did not acquire exactly once: %+v", seen)
+	}
+	e.startJob(pid)
+	e.endJob(pid)
+	e.eventually("the second job finishes", func() bool { return !e.busy() })
 	if code := e.stop(); code != 0 {
 		t.Fatalf("coordinator exit=%d\n%s", code, e.logs())
 	}
