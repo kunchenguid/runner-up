@@ -111,7 +111,7 @@ func providerFor(name string) (provider, error) {
 }
 
 // AgentCommands are the agent's commands, the ones AgentMain takes.
-var AgentCommands = []string{"probe", "vms", "memory", "run", "clean", "attach", "measure", "service-version", "update-service"}
+var AgentCommands = []string{"probe", "vms", "memory", "disk", "run", "clean", "attach", "measure", "service-version", "update-service"}
 
 // AgentMain is `runner-up agent`.
 func AgentMain(args []string) int {
@@ -130,7 +130,7 @@ func AgentMain(args []string) int {
 	}
 	// Only run, attach, clean and measure take more than their name.
 	switch args[0] {
-	case "service-version", "update-service", "probe", "vms", "memory":
+	case "service-version", "update-service", "probe", "vms", "memory", "disk":
 		fs := flag.NewFlagSet("agent "+args[0], flag.ContinueOnError)
 		if code, stop := cli.Parse(fs, args[1:], false); stop {
 			return code
@@ -181,6 +181,17 @@ func AgentMain(args []string) int {
 			return ExitFailed
 		}
 		b, _ := json.Marshal(m)
+		fmt.Println(string(b))
+		return 0
+	case "disk":
+		// The disk free here, for the coordinator's check against the
+		// machine's free-disk floor.
+		d, err := readDisk(diskFolders(filepath.Join(config.DefaultStateDir(), "agent")), volumeFreeBytes)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return ExitFailed
+		}
+		b, _ := json.Marshal(d)
 		fmt.Println(string(b))
 		return 0
 	}

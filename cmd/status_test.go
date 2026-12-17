@@ -130,3 +130,33 @@ func TestStatusSaysAPlaceWaitsUnderTheFreeMemoryFloor(t *testing.T) {
 		t.Errorf("check-config says %q", line)
 	}
 }
+
+// Intent (README, "Setup file", minFreeDiskMB): a release check's macOS VM
+// failed when its Mac fell to 0.12 GB free while the VM installed an
+// update; the coordinator had started it with no look at the disk. A place
+// held back by its machine's free-disk floor shows in status as busy, with
+// the coordinator's latest reading against the floor, and check-config says
+// the machine keeps one.
+func TestStatusSaysAPlaceWaitsUnderTheFreeDiskFloor(t *testing.T) {
+	cfg := initialSetup(t)
+	cfg.Machines = []config.Machine{{Name: "mac", Cores: 14, MemoryMB: 65536, RoomCores: 2, RoomMemoryMB: 13312, MinFreeDiskMB: 40960,
+		Places: []config.Place{{ID: "mac-real", Provider: config.ProviderHost, Pools: []string{"ru-linux"}, Cores: 6, MemoryMB: 16384}}}}
+	cfg.Defaults()
+	at := time.Date(2026, 12, 17, 18, 41, 2, 0, time.UTC)
+	state := map[string]any{"disk": map[string]coordinator.DiskReading{"mac": {At: at, Disk: agent.Disk{FreeMB: 122, Path: "/Users/ci/.tart"}}}}
+	if err := config.WriteJSON(filepath.Join(cfg.StateDir, "state.json"), state); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if code := status(cfg, &out); code != 0 {
+		t.Fatalf("status exited %d", code)
+	}
+	want := "place mac-real on mac (host, 6 cores, 16384 MB) busy (free disk 122 MB at /Users/ci/.tart, under the floor 40960 MB)\n"
+	if out.String() != want {
+		t.Errorf("status said\n%s\nwant\n%s", out.String(), want)
+	}
+	line := machineLine(cfg.Machines[0])
+	if !strings.HasSuffix(line, "all at once; a place starts only while 40960 MB of disk is free") {
+		t.Errorf("check-config says %q", line)
+	}
+}
