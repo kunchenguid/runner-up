@@ -190,7 +190,7 @@ cd "$HOME"`, 1)
 	pid, _ = e.container()
 	seen = e.actions.read()
 	if len(seen.acquired) != 2 || len(seen.jits) != 2 {
-		t.Fatalf("second job did not acquire exactly once: %+v", seen)
+		t.Fatalf("second job did not acquire exactly once: acquisitions=%v registrations=%d", seen.acquired, len(seen.jits))
 	}
 	e.startJob(pid)
 	e.endJob(pid)
