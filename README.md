@@ -312,9 +312,9 @@ places use:
   started (`container system start`), and a Linux image built or pulled on the
   Mac with `/usr/bin/python3`, Bash, tar, the Linux libraries GitHub's runner
   needs, and a user and group named `runner` with `/home/runner` present.
-  GitHub's runner itself need not be in the image; the guest downloads the
-  pinned runner. The runner gets what the image sets in `/etc/environment`,
-  as on a Hyper-V place.
+  GitHub's runner itself need not be in the image; the agent keeps the
+  pinned runner on the Mac and the guest checks it. The runner gets what the
+  image sets in `/etc/environment`, as on a Hyper-V place.
 - **host places** (Linux or a Mac): nothing more. The job runs as the SSH user
   (see [Trade-offs](#trade-offs)).
 
@@ -966,7 +966,9 @@ change its configured reservation through a reading.
 
 A Mac's places are tart places, a fresh clone of a macOS image per job, Apple
 container places, a fresh Linux guest per job, or a host place that runs jobs
-on the Mac itself.
+on the Mac itself. While a place runs, the agent holds a `caffeinate` sleep
+assertion tied to its process ID so idle sleep does not interrupt an active job,
+and releases it as soon as the place ends.
 
 For each job, a tart place's agent clones the place's image as
 `runner-up-PLACE`, sizes the clone to the job pool's cores and memory (or the
@@ -996,15 +998,18 @@ go, the clone is stopped and deleted.
 > **Experimental.** Apple container places have not yet run a real job (see
 > [Status](#status)).
 
-For each job, an Apple container place's agent starts a guest from the
-place's image as `runner-up-PLACE`, with the job pool's cores and memory (or
-the place's defaults), and `--rm`, so the guest is removed when it stops.
-runner-up's guest program runs in it as root: the agent sends the program on
-the guest's standard input, then the registration on one more line. The
-registration is never in the image, a file, an argument or the container
-configuration's environment, so `container inspect` never shows it. Inside
-the guest it reaches the runner through the runner's environment. The program
-checks the pinned runner's download, runs it as `runner` for one job with the
+For each job, an Apple container place's agent caches and verifies GitHub's
+pinned Linux runner archive on the Mac once (serialized across concurrent
+places), mounts only that archive's folder read-only at `/opt/runner-up-cache`,
+and starts a guest from the place's image as `runner-up-PLACE`, with the job
+pool's cores and memory (or the place's defaults), and `--rm`, so the guest is
+removed when it stops. runner-up's guest program runs in it as root: the agent
+sends the program on the guest's standard input, then the registration on one
+more line. The registration is never in the image, a file, an argument or the
+container configuration's environment, so `container inspect` never shows it.
+Inside the guest it reaches the runner through the runner's environment. The
+program verifies the cached archive against its pin (falling back to a bounded
+download if absent), runs the runner as `runner` for one job with the
 [configured fork policy](#pull-requests-from-forks), and ends. When the place
 runner lets go, the agent deletes the guest; the next job on a place first
 deletes any guest an agent killed outright left.
@@ -1203,9 +1208,9 @@ cannot read. It allows every other job from the repository itself. Set
   own sign-in on machines with KVM places.
 - **Every place but a Docker place downloads the runner.** Each machine
   downloads the runner release once, checks it against a pinned checksum, and
-  keeps it; a Hyper-V VM or an Apple container guest downloads and checks it
-  afresh for each job. The version is pinned (2.338.1), and runners never
-  update themselves.
+  keeps it; an Apple container guest checks the Mac's copy, and a Hyper-V VM
+  downloads and checks it afresh for each job. The version is pinned
+  (2.338.1), and runners never update themselves.
 - **Host places are not fresh.** A host place runs its job as the SSH user,
   in a folder made for the job and removed after it, and ends every process
   the job started. Its tool cache is kept for the next job. Everything else

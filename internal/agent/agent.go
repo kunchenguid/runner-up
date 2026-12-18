@@ -284,6 +284,8 @@ func agentRunPlace(a *AgentRun, p provider, in io.Reader, stdout io.Writer) int 
 		return ExitFailed
 	}
 	defer unlock()
+	stopAwake := keepAwake()
+	defer stopAwake()
 	if closeLinks, err := s.listen(a); err != nil {
 		say("cannot take a reconnect, so a lost connection stops place %s: %v", a.Place, err)
 		s.noReconnect()
@@ -309,6 +311,7 @@ func agentRunPlace(a *AgentRun, p provider, in io.Reader, stdout io.Writer) int 
 		say("place %s finished", a.Place)
 	}
 	cleanUp()
+	stopAwake()
 	s.finish(code)
 	return code
 }

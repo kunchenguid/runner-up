@@ -43,6 +43,9 @@ RUNNER_SHA256 = "@RUNNER_SHA256@"
 LAUNCH = @LAUNCH@
 HOME = "/home/runner"
 READY = b"runner-up guest: ready\n"
+CACHE_DIR = "/opt/runner-up-cache"
+DOWNLOAD_STALL_SECONDS = 30
+DOWNLOAD_TIMEOUT_SECONDS = 240
 
 
 def lookup(v, *path):
@@ -129,20 +132,38 @@ def registration(fd, announce=True):
     raise RuntimeError("no registration from the agent")
 
 
-def prepare():
-    tarball = os.path.join(HOME, "runner.tar.gz")
+def prepare(say=None):
+    cached = os.path.join(CACHE_DIR, RUNNER_URL.split("?", 1)[0].rsplit("/", 1)[-1])
     h = hashlib.sha256()
-    with urllib.request.urlopen(RUNNER_URL, timeout=300) as r, open(tarball, "wb") as f:
-        while chunk := r.read(1 << 20):
-            h.update(chunk)
-            f.write(chunk)
+    try:
+        with open(cached, "rb") as f:
+            while chunk := f.read(1 << 20):
+                h.update(chunk)
+        tarball = cached
+    except FileNotFoundError:
+        tarball = os.path.join(HOME, "runner.tar.gz")
+        deadline, received = time.monotonic() + DOWNLOAD_TIMEOUT_SECONDS, 0
+        with urllib.request.urlopen(RUNNER_URL, timeout=DOWNLOAD_STALL_SECONDS) as r, open(tarball, "wb") as f:
+            expected = int(getattr(r, "headers", {}).get("Content-Length") or 0)
+            read_chunk = getattr(r, "read1", r.read)
+            while chunk := read_chunk(1 << 20):
+                if time.monotonic() > deadline:
+                    raise TimeoutError("the runner's download timed out after %ds" % DOWNLOAD_TIMEOUT_SECONDS)
+                received += len(chunk)
+                h.update(chunk)
+                f.write(chunk)
+        if expected and received != expected:
+            raise RuntimeError("the runner's download ended early (%d of %d bytes)" % (received, expected))
     if h.hexdigest() != RUNNER_SHA256:
         raise RuntimeError("the runner's download does not match its pin")
+    if tarball == cached and say:
+        say("using cached runner")
     runner = os.path.join(HOME, "actions-runner")
     shutil.rmtree(runner, ignore_errors=True)
     os.makedirs(runner)
     subprocess.run(["tar", "xzf", tarball, "-C", runner], check=True)
-    os.remove(tarball)
+    if tarball != cached:
+        os.remove(tarball)
     subprocess.run(["chown", "-R", "runner:runner", runner], check=True)
     if LAUNCH["hook"]:
         with open(LAUNCH["hook"], "w") as f:
@@ -205,7 +226,7 @@ def main():
 
     try:
         jit = registration(rfd, announce=not container)
-        runner = prepare()
+        runner = prepare(say)
         env = runner_env(jit, image_environment())
         del jit
         say("starting the runner")
