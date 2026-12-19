@@ -5,10 +5,55 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"syscall"
 	"testing"
 
 	"github.com/miekg/dns"
+	"golang.org/x/sys/unix"
 )
+
+// Intent: both ends of the real Tart socketpair, the agent's and the one given
+// to Tart, queue at least tartSocketBuffer bytes in each direction. Darwin's
+// 4 KiB default holds two frames, so a TCP burst would otherwise lose frames.
+// This reads the options back from the real descriptors and sends no network
+// traffic.
+func TestTartSocketPairBuffers(t *testing.T) {
+	link, guest, err := tartSocketPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer link.Close()
+	defer guest.Close()
+	agentRaw, err := link.(syscall.Conn).SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	guestRaw, err := guest.SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, raw := range map[string]syscall.RawConn{"agent": agentRaw, "guest": guestRaw} {
+		for _, opt := range []struct {
+			name string
+			id   int
+		}{{"SO_RCVBUF", unix.SO_RCVBUF}, {"SO_SNDBUF", unix.SO_SNDBUF}} {
+			var got int
+			var optErr error
+			if err := raw.Control(func(fd uintptr) {
+				got, optErr = unix.GetsockoptInt(int(fd), unix.SOL_SOCKET, opt.id)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if optErr != nil {
+				t.Fatalf("%s %s: %v", name, opt.name, optErr)
+			}
+			t.Logf("%s %s = %d", name, opt.name, got)
+			if got < tartSocketBuffer {
+				t.Errorf("%s %s = %d, want at least %d", name, opt.name, got, tartSocketBuffer)
+			}
+		}
+	}
+}
 
 // Intent: even a globally allocated IPv4 address is denied if the Mac owns
 // it or IANA lists it as special-purpose. Missing interface data fails shut.

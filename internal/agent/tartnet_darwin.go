@@ -29,6 +29,12 @@ const (
 	tartNIC        = tcpip.NICID(1)
 	tartFrameSize  = 1500 + header.EthernetMinimumSize
 	tartGatewayMAC = tcpip.LinkAddress("\x02\x00\x00\x00\x7f\x01")
+
+	// tartSocketBuffer is the send and receive buffer for both ends of the
+	// Tart link. Darwin's default for a datagram socketpair is 4 KiB, which
+	// holds about two frames, so a burst loses frames before the guest's TCP
+	// can recover.
+	tartSocketBuffer = 1 << 20
 )
 
 var (
@@ -49,6 +55,15 @@ func tartSocketPair() (net.Conn, *os.File, error) {
 	syscall.ForkLock.RUnlock()
 	if err != nil {
 		return nil, nil, err
+	}
+	for _, fd := range fds {
+		for _, opt := range []int{unix.SO_RCVBUF, unix.SO_SNDBUF} {
+			if err := unix.SetsockoptInt(fd, unix.SOL_SOCKET, opt, tartSocketBuffer); err != nil {
+				unix.Close(fds[0])
+				unix.Close(fds[1])
+				return nil, nil, err
+			}
+		}
 	}
 	agent := os.NewFile(uintptr(fds[0]), "Tart Ethernet (agent)")
 	defer agent.Close()
