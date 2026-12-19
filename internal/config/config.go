@@ -97,6 +97,10 @@ type Config struct {
 	MaxJobSeconds     int `json:"maxJobSeconds,omitempty"`
 	TickSeconds       int `json:"tickSeconds,omitempty"`
 	LogKeepDays       int `json:"logKeepDays,omitempty"`
+	// HoldWhileGitHubDown (experimental) holds every start while GitHub's
+	// status page reports an outage of Actions or Git Operations
+	// (internal/coordinator/outage.go). Off by default.
+	HoldWhileGitHubDown bool `json:"holdWhileGitHubDown,omitempty"`
 	// Release, when set, is the runner-up release the coordinator runs and
 	// copies to every machine as its agent (internal/coordinator/program.go).
 	Release *Release `json:"release,omitempty"`
@@ -181,6 +185,12 @@ type Machine struct {
 	// what runner-up's own running places there use, leaves the floor beside
 	// every running place's share and the new job's. Zero reads nothing.
 	MinAvailableMemoryMB int `json:"minAvailableMemoryMB,omitempty"`
+	// MinFreeDiskMB, when set, is a floor on the machine's live free disk: a
+	// place starts only while its machine's agent reads at least this much
+	// free on every volume it checks (agent.Disk). Places already running
+	// keep running and writing; the floor holds only new starts. Zero reads
+	// nothing.
+	MinFreeDiskMB int `json:"minFreeDiskMB,omitempty"`
 	// Priority is the level its places take unless a place sets its own:
 	// 0, the default, is tried first (Place.Level).
 	Priority int     `json:"priority,omitempty"`
@@ -489,6 +499,12 @@ func (c *Config) Validate() error {
 		}
 		if m.MinAvailableMemoryMB > 0 && m.OS == "windows" {
 			return fmt.Errorf("machine %q: minAvailableMemoryMB is read only on Linux and macOS machines", m.Name)
+		}
+		if m.MinFreeDiskMB < 0 {
+			return fmt.Errorf("machine %q: minFreeDiskMB must not be negative", m.Name)
+		}
+		if m.MinFreeDiskMB > 0 && m.OS == "windows" {
+			return fmt.Errorf("machine %q: minFreeDiskMB is read only on Linux and macOS machines", m.Name)
 		}
 		if m.MinAvailableMemoryMB > 0 && m.MemoryMB > 0 && m.MinAvailableMemoryMB >= m.MemoryMB {
 			return fmt.Errorf("machine %q: minAvailableMemoryMB must leave its places some of its memoryMB", m.Name)

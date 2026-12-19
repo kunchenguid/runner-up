@@ -91,6 +91,42 @@ func TestFreeMemoryFloorsNoPlaceCouldStartUnderAreRefused(t *testing.T) {
 	}
 }
 
+// Intent (README, "Setup file", minFreeDiskMB): a machine's free-disk floor
+// is a whole number of MB, read only where the agent can read it.
+func TestFreeDiskFloorsAreReadOnlyOnLinuxAndMacOS(t *testing.T) {
+	mac := func(floor int, os string) *Config {
+		cfg := initialSetup(t)
+		m := Machine{Name: "mac", OS: os, Cores: 14, MemoryMB: 65536, MinFreeDiskMB: floor,
+			Places: []Place{{ID: "mac-real", Provider: ProviderHost, Pools: []string{"ru-linux"}, Cores: 6, MemoryMB: 16384}}}
+		if os == "windows" {
+			m.SSH = []string{"ci@pc"}
+			m.Places[0].Provider = ProviderAccount
+		}
+		cfg.Machines = []Machine{m}
+		return cfg
+	}
+	for _, tc := range []struct {
+		floor int
+		os    string
+		want  string
+	}{
+		{-1, "", "minFreeDiskMB must not be negative"},
+		{40960, "windows", "minFreeDiskMB is read only on Linux and macOS"},
+	} {
+		if err := mac(tc.floor, tc.os).Validate(); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("a disk floor of %d MB on %q: %v, want %q", tc.floor, tc.os, err, tc.want)
+		}
+	}
+	for _, floor := range []int{0, 40960} {
+		if err := mac(floor, "").Validate(); err != nil {
+			t.Errorf("a disk floor of %d MB was refused: %v", floor, err)
+		}
+	}
+	if err := mac(0, "windows").Validate(); err != nil {
+		t.Errorf("a Windows machine with no disk floor was refused: %v", err)
+	}
+}
+
 // Intent (README, "Setup file": "check-config rejects partial sizes and
 // sizes that never fit a machine serving the pool, after its owner's room"):
 // a pool's size replaces its places' sizes, a pool without one keeps them,
@@ -401,6 +437,29 @@ func TestPriorityLevels(t *testing.T) {
 		change(cfg)
 		if err := load(cfg); err == nil || !strings.Contains(err.Error(), "priority") {
 			t.Errorf("%s was not refused for its priority: %v", why, err)
+		}
+	}
+}
+
+// Intent (issue #91; README, "Setup file", holdWhileGitHubDown): the hold
+// while GitHub is down is off unless the setup turns it on, and a value that
+// is not true or false is refused rather than read as on.
+func TestHoldWhileGitHubDownIsOffByDefaultAndRefusesOtherValues(t *testing.T) {
+	stateDir, _ := json.Marshal(t.TempDir())
+	setup := func(field string) string {
+		return `{"stateDir":` + string(stateDir) + `,"github":{"repos":["octo-org/app"]},"pools":[{"label":"ru-linux"}],"machines":[]` + field + `}`
+	}
+	c, err := ParseConfig([]byte(setup("")))
+	if err != nil || c.HoldWhileGitHubDown {
+		t.Fatalf("a setup without the field reads hold %v (err %v), want off", c != nil && c.HoldWhileGitHubDown, err)
+	}
+	c, err = ParseConfig([]byte(setup(`,"holdWhileGitHubDown":true`)))
+	if err != nil || !c.HoldWhileGitHubDown {
+		t.Fatalf("true reads hold %v (err %v), want on", c != nil && c.HoldWhileGitHubDown, err)
+	}
+	for _, v := range []string{`"yes"`, `"true"`, `1`, `[true]`} {
+		if _, err := ParseConfig([]byte(setup(`,"holdWhileGitHubDown":` + v))); err == nil {
+			t.Errorf("holdWhileGitHubDown %s was accepted", v)
 		}
 	}
 }

@@ -60,6 +60,7 @@ On each machine (run by the coordinator):
   agent probe            show the machine's cores, memory and providers
   agent vms              list the macOS virtual machines running here
   agent memory           show the memory free here and what its places use
+  agent disk             show the disk free where the places here write
   agent run|clean        run one job in a place, or clean up after one
   agent attach           reconnect to a place's run after a dropped connection
   agent measure          run a tart guest's runner and sample its use
@@ -240,9 +241,13 @@ func status(cfg *config.Config, w io.Writer) int {
 	svc := &coordinator.Service{Cfg: cfg, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	var st coordinator.SavedState
 	saved := config.ReadJSON(filepath.Join(cfg.StateDir, "state.json"), &st) == nil
-	// The coordinator's latest free-memory readings say why a place waits
-	// under its machine's floor.
+	// The coordinator's latest free-memory and free-disk readings say why a
+	// place waits under its machine's floors.
 	svc.Memory = st.Memory
+	svc.Disk = st.Disk
+	if st.Outage != nil {
+		svc.Outage = *st.Outage
+	}
 	drains := coordinator.Drains(cfg)
 	drainedFor := map[string]string{}
 	for _, d := range slices.Backward(drains) {
@@ -292,6 +297,12 @@ func status(cfg *config.Config, w io.Writer) int {
 			p.Cores, p.MemoryMB = sh.Cores, sh.MemoryMB
 		}
 		fmt.Fprintf(w, "place %s on %s (%s, %d cores, %d MB) %s%s\n", p.ID, p.Machine, p.Provider, p.Cores, p.MemoryMB, state, job)
+	}
+	if cfg.HoldWhileGitHubDown && svc.Outage.Down {
+		fmt.Fprintf(w, "hold: GitHub reports an outage (%s) since %s; no job is acquired and no runner registered; running jobs carry on\n",
+			strings.Join(svc.Outage.Components, ", "), svc.Outage.Since.Local().Format(time.RFC3339))
+	} else if cfg.HoldWhileGitHubDown && svc.Outage.Err != "" {
+		fmt.Fprintf(w, "hold: GitHub's status could not be read (%s); no start is held\n", svc.Outage.Err)
 	}
 	for _, d := range drains {
 		jobs := make([]string, len(d.Jobs))
@@ -429,6 +440,9 @@ func machineLine(m config.Machine) string {
 	floor := ""
 	if m.MinAvailableMemoryMB > 0 {
 		floor = fmt.Sprintf("; a place starts only while %d MB stays free beside its places", m.MinAvailableMemoryMB)
+	}
+	if m.MinFreeDiskMB > 0 {
+		floor += fmt.Sprintf("; a place starts only while %d MB of disk is free", m.MinFreeDiskMB)
 	}
 	if m.Cores == 0 && m.MemoryMB == 0 {
 		return line + "; nothing counted" + floor
