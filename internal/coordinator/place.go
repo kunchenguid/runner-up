@@ -230,6 +230,9 @@ func RunArgs(cfg *config.Config, p config.Place, pool string) []string {
 	if p.Network != "" {
 		args = append(args, "--network", p.Network)
 	}
+	if p.TartNetwork != "" {
+		args = append(args, "--tart-network", p.TartNetwork)
+	}
 	if p.ToolCache != "" {
 		args = append(args, "--tool-cache", p.ToolCache)
 	}
