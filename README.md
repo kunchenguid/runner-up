@@ -629,6 +629,12 @@ coordinator restart, tries it again. A session that opens ends the count.
 
 ## Setup file
 
+To use a wrapper for GitHub sign-in, set `github.gh` to its name or path.
+`runner-up init --gh PROGRAM` saves that choice. The default is `gh`.
+The coordinator runs `PROGRAM auth token --hostname github.com` each time
+it opens a session and each time it signs in again. The wrapper must print
+only the token to standard output and exit with a nonzero status on failure.
+
 Besides what `init` and `machine add` write, you can set:
 
 | Field | Default | Meaning |
