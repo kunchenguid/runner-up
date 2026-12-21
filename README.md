@@ -49,9 +49,10 @@ place's machine over SSH.
   fails to start rests a while too (see
   [When a place fails to start](#when-a-place-fails-to-start)).
 - **Sign-in.** The coordinator uses the GitHub command line's sign-in. It
-  stores no token: it asks `gh auth token` each time it opens a session and
-  each time it signs in to GitHub again, about hourly, so a token gh renews,
-  such as a GitHub App installation token, takes effect without a restart.
+  stores no token: it asks `gh auth token` each time it opens a session,
+  each time it signs in to GitHub again, about hourly, and each time it reads
+  from GitHub, so a token gh renews, such as a GitHub App installation token,
+  takes effect without a restart.
 
 ## Quick start
 
@@ -631,9 +632,12 @@ coordinator restart, tries it again. A session that opens ends the count.
 
 To use a wrapper for GitHub sign-in, set `github.gh` to its name or path.
 `runner-up init --gh PROGRAM` saves that choice. The default is `gh`.
-The coordinator runs `PROGRAM auth token --hostname github.com` each time
-it opens a session and each time it signs in again. The wrapper must print
-only the token to standard output and exit with a nonzero status on failure.
+Runner-up runs `PROGRAM auth token --hostname github.com` whenever it needs
+a token: `init` for its sign-in and repository checks, and the coordinator
+each time it opens a session, signs in again, or reads from GitHub, such as
+a pull request's labels or a run's workflow or status. The wrapper must
+print only the token to standard output and exit with a nonzero status on
+failure.
 
 Besides what `init` and `machine add` write, you can set:
 
