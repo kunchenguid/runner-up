@@ -69,6 +69,29 @@ func containerPlace(t *testing.T) *AgentRun {
 		Image: "runner-up-linux:2026-11-03", StateDir: t.TempDir()}
 }
 
+// seedContainerCache puts a stand-in Linux runner archive in a's host cache
+// and pins runnerSHA256 to it so tests run offline.
+func seedContainerCache(t *testing.T, a *AgentRun) string {
+	t.Helper()
+	arch := runnerArch()
+	shareDir := filepath.Join(a.StateDir, "cache", "linux-"+arch)
+	if err := os.MkdirAll(shareDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tarball := filepath.Join(shareDir, runnerTarballName(arch))
+	key := "linux-" + arch
+	pinned, had := runnerSHA256[key]
+	runnerSHA256[key] = standInRunner(t, tarball)
+	t.Cleanup(func() {
+		if had {
+			runnerSHA256[key] = pinned
+		} else {
+			delete(runnerSHA256, key)
+		}
+	})
+	return shareDir
+}
+
 // startContainerGuest starts a container place with the stand-in container
 // tool and returns the arguments and the standard input its guest got, and a
 // function that stops the place and returns what the place reported.
@@ -99,6 +122,7 @@ func startContainerGuest(t *testing.T, dir string, a *AgentRun) (args []string, 
 func TestContainerGuestGetsTheRegistrationOnlyOnItsInput(t *testing.T) {
 	dir := standInContainer(t)
 	a := containerPlace(t)
+	shareDir := seedContainerCache(t, a)
 	args, in, stop := startContainerGuest(t, dir, a)
 
 	b, _ := os.ReadFile(filepath.Join(dir, "args"))
@@ -114,7 +138,8 @@ func TestContainerGuestGetsTheRegistrationOnlyOnItsInput(t *testing.T) {
 		values[args[i]] = args[i+1]
 	}
 	for flag, want := range map[string]string{"--name": "runner-up-mini-linux1", "--cpus": "2", "--memory": "8192M",
-		"--label": "runner-up.place=mini-linux1", "--user": "0:0", "--entrypoint": "/usr/bin/python3"} {
+		"--label": "runner-up.place=mini-linux1", "--user": "0:0", "--entrypoint": "/usr/bin/python3",
+		"--mount": "type=bind,source=" + shareDir + ",target=" + containerCacheDir + ",readonly"} {
 		if values[flag] != want {
 			t.Errorf("container run %s %q, want %q (%q)", flag, values[flag], want, args)
 		}
@@ -233,7 +258,12 @@ func TestContainerGuestRunsThePinnedRunnerWithTheForkGuard(t *testing.T) {
 		}
 	})
 	dir := standInContainer(t)
-	args, in, stop := startContainerGuest(t, dir, containerPlace(t))
+	place := containerPlace(t)
+	shareDir := filepath.Join(place.StateDir, "cache", "linux-"+runnerArch())
+	os.MkdirAll(shareDir, 0o755)
+	bRel, _ := os.ReadFile(release)
+	os.WriteFile(filepath.Join(shareDir, runnerTarballName(runnerArch())), bRel, 0o644)
+	args, in, stop := startContainerGuest(t, dir, place)
 	stop()
 	bootstrap := args[len(args)-1]
 
@@ -329,8 +359,10 @@ func TestContainerGuestRunsThePinnedRunnerWithTheForkGuard(t *testing.T) {
 func TestContainerGuestThatNeverStartsFailsThePlace(t *testing.T) {
 	standInContainer(t)
 	t.Setenv("CONTAINER_FAIL", "1")
+	a := containerPlace(t)
+	seedContainerCache(t, a)
 	var out strings.Builder
-	err := appleContainerProvider{}.run(context.Background(), containerPlace(t), registration, &out)
+	err := appleContainerProvider{}.run(context.Background(), a, registration, &out)
 	if err == nil || !strings.Contains(err.Error(), "no runner") {
 		t.Errorf("a guest that never started reported %v (%s)", err, out.String())
 	}
