@@ -19,6 +19,28 @@ func initialSetup(t *testing.T) *Config {
 	return cfg
 }
 
+// Intent (issue #51, README "Setup file"): one setup file holds one JSON
+// object. Only whitespace may follow it, and unknown fields still fail.
+func TestParseConfigRequiresOneSetupObject(t *testing.T) {
+	setup, err := json.Marshal(initialSetup(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"", " \t\r\n"} {
+		if _, err := ParseConfig(append(setup, suffix...)); err != nil {
+			t.Errorf("valid setup with suffix %q: %v", suffix, err)
+		}
+	}
+	for _, suffix := range []string{"\n{}", "null", "\nNOT_JSON", "]"} {
+		if _, err := ParseConfig(append(setup, suffix...)); err == nil || !strings.Contains(err.Error(), "after the setup object") {
+			t.Errorf("expected a trailing data error for suffix %q, got %v", suffix, err)
+		}
+	}
+	if _, err := ParseConfig([]byte(`{"unknownField":true}`)); err == nil || !strings.Contains(err.Error(), `unknown field "unknownField"`) {
+		t.Errorf("expected an unknown field error, got %v", err)
+	}
+}
+
 // Intent (README, "Setup file"): a pool label GitHub's own runners, or every
 // self-hosted runner, answer to is refused, so a pool's jobs never go to
 // another runner.
