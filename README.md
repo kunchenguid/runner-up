@@ -910,9 +910,11 @@ and stops the job, which GitHub marks failed. GitHub refuses to remove a runner
 that is running a job; the coordinator stops the job anyway and removes the
 runner once GitHub lets it. The job also stops when the coordinator has no open
 session for the runner's scale set, as after its pool leaves the setup, and so
-cannot ask GitHub first. Only a result that says fail, or one that is missing
-or too old, stops a job: a reading that fails, a narrower list and a borrow do
-not. A job that started before its machine opted in is left to finish.
+cannot ask GitHub first. A runner still waiting for its job is removed and
+stopped too, but only while such a session is open. Only a result that says
+fail, or one that is missing or too old, stops a job: a reading that fails, a
+narrower list and a borrow do not. A job that started before its machine opted
+in is left to finish.
 
 Checks are read only from Linux and macOS machines.
 
