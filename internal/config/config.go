@@ -202,7 +202,7 @@ type Machine struct {
 	// reads nothing.
 	CheckMaxAgeSeconds int `json:"checkMaxAgeSeconds,omitempty"`
 	// StopWhenCheckFails also ends the jobs the machine is running when its
-	// check fails. A job keeps the choice it started with.
+	// check fails: only jobs that started while this was set.
 	StopWhenCheckFails bool `json:"stopWhenCheckFails,omitempty"`
 	// Priority is the level its places take unless a place sets its own:
 	// 0, the default, is tried first (Place.Level).

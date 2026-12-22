@@ -899,7 +899,7 @@ and stops the job, which GitHub marks failed. GitHub refuses to remove a runner
 that is running a job; the coordinator stops the job anyway and removes the
 runner once GitHub lets it. Only a result that says fail, or one that is missing
 or too old, stops a job: a reading that fails, a narrower list and a borrow do
-not. A job keeps the choice it started with.
+not. A job that started before its machine opted in is left to finish.
 
 Checks are read only from Linux and macOS machines.
 
