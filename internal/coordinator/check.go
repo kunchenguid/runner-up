@@ -122,10 +122,8 @@ func (s *Service) logCheckLocked(m config.Machine) {
 	switch {
 	case said == last:
 	case said == "":
-		if last != "" {
-			s.Log.Info("the machine's check passes; its places take every pool they serve", "machine", m.Name)
-		}
-	case v.pools != nil:
+		s.Log.Info("the machine's check passes; its places take every pool they serve", "machine", m.Name)
+	case len(v.pools) > 0:
 		s.Log.Warn("the machine's check narrows the pools it takes", "machine", m.Name, "pools", strings.Join(v.pools, ","), "why", said)
 	default:
 		s.Log.Warn("the machine's check keeps its places from taking jobs", "machine", m.Name, "why", said)
