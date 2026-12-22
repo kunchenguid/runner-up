@@ -29,7 +29,7 @@ type runners struct {
 	// givenUp are the runners the coordinator gave up on that GitHub has
 	// answered for, by name (giveUp): true once GitHub removed the runner and
 	// its place is stopping, false when GitHub said it runs a job, or a failed
-	// check stopped it without asking GitHub.
+	// check stopped its started job without asking GitHub.
 	givenUp map[string]bool
 	// cooling are the places resting after a failed launch, until when.
 	cooling map[string]time.Time
@@ -197,14 +197,15 @@ type idleRunner struct {
 	spare *setName
 	set   SetClient
 	done  func()
-	// stopBusy stops the runner even when GitHub says it is running a job, or
-	// cannot be asked because set is nil (endCheckFailed).
+	// stopBusy stops the runner even when GitHub says it is running a job, or,
+	// once its job has started, cannot be asked because set is nil
+	// (endCheckFailed).
 	stopBusy bool
 }
 
 // giveUpAnswer is what came of giving up on an idle runner: whether that is
-// settled, by GitHub's answer or by stopBusy without one, and if so whether
-// the runner was removed (true) or is still registered (false).
+// settled, by GitHub's answer or by stopping a started job without one, and
+// if so whether the runner was removed (true) or is still registered (false).
 type giveUpAnswer struct {
 	answered, removed bool
 }
@@ -304,7 +305,8 @@ func sortedSets(sets map[setName]bool) []setName {
 // once GitHub has accepted that. A runner GitHub will not remove because it
 // is running a job keeps running it, unless stopBusy. A runner whose removal
 // GitHub did not answer keeps its place, to be asked about again at a later
-// tick, and so does one whose scale set has no live session, unless stopBusy.
+// tick, and so does one whose scale set has no live session, unless stopBusy
+// and its job has started: GitHub gives that runner no other job.
 func (s *Service) giveUp(ctx context.Context, idle []idleRunner) []giveUpAnswer {
 	answers := make([]giveUpAnswer, len(idle))
 	for i, r := range idle {
@@ -316,7 +318,7 @@ func (s *Service) giveUp(ctx context.Context, idle []idleRunner) []giveUpAnswer 
 
 func (s *Service) giveUpOne(ctx context.Context, r idleRunner) giveUpAnswer {
 	running, unasked := false, r.run.RunnerID > 0 && r.set == nil
-	if unasked && !r.stopBusy {
+	if unasked && !(r.stopBusy && r.run.Started) {
 		return giveUpAnswer{}
 	}
 	if r.run.RunnerID > 0 && !unasked {

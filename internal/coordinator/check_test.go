@@ -55,7 +55,9 @@ func TestMovedPlaceIsStoppedOnlyByItsOwnMachinesCheck(t *testing.T) {
 
 // Intent (README, "Machine check": the job stops even when GitHub cannot be
 // asked): a failed check ends an opted-in machine's job whose scale set has no
-// open session, and the runner is removed at GitHub once a session opens.
+// open session, and the runner is removed at GitHub once a session opens. A
+// runner still waiting for a job keeps its place meanwhile (VISION.md: a runner
+// leaves its scale set before it stops), since GitHub can still give it one.
 func TestFailedCheckStopsAJobWhoseScaleSetHasNoSession(t *testing.T) {
 	cfg := &config.Config{StateDir: t.TempDir(), GitHub: config.GitHub{Repos: []string{"octo-org/app"}},
 		Pools: []config.Pool{{Label: "ru-linux"}},
@@ -71,12 +73,17 @@ func TestFailedCheckStopsAJobWhoseScaleSetHasNoSession(t *testing.T) {
 	}
 	h.feedRange(f, 0, 1)
 	h.want(map[string]string{"box-1": verify})
-	startedJob(t, h.cfg, "box-1")
 	run, _ := readPlaceRun(h.cfg, "box-1")
 	set := h.sets[setKey("octo-org/app", "ru-linux")]
 	h.svc.RemoveSet("octo-org/app", "ru-linux", set)
 
 	pass = false
+	h.now = h.now.Add(time.Minute)
+	h.svc.Place(context.Background())
+	if len(launcher.stopped) != 0 {
+		t.Fatalf("stopped %v, a runner still registered and waiting for a job", launcher.stopped)
+	}
+	startedJob(t, h.cfg, "box-1")
 	for range 2 {
 		h.now = h.now.Add(time.Minute)
 		h.svc.Place(context.Background())
