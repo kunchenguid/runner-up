@@ -22,12 +22,14 @@ import (
 // places, beyond what each place's lock and place.json say.
 type runners struct {
 	// unused are runners that ended before a job reached them, and runners a
-	// failed check stopped mid job (CheckStopped), by unusedKey: each is
-	// still registered with its scale set until Tidy removes it.
+	// failed check stopped before GitHub removed them (CheckStopped), by
+	// unusedKey: each is still registered with its scale set until Tidy
+	// removes it.
 	unused map[string]PlaceRun
 	// givenUp are the runners the coordinator gave up on that GitHub has
 	// answered for, by name (giveUp): true once GitHub removed the runner and
-	// its place is stopping, false when GitHub said it runs a job.
+	// its place is stopping, false when GitHub said it runs a job, or a failed
+	// check stopped it without asking GitHub.
 	givenUp map[string]bool
 	// cooling are the places resting after a failed launch, until when.
 	cooling map[string]time.Time
@@ -195,14 +197,14 @@ type idleRunner struct {
 	spare *setName
 	set   SetClient
 	done  func()
-	// stopBusy stops the runner even when GitHub says it is running a job
-	// (endCheckFailed).
+	// stopBusy stops the runner even when GitHub says it is running a job, or
+	// cannot be asked because set is nil (endCheckFailed).
 	stopBusy bool
 }
 
-// giveUpAnswer is what came of giving up on an idle runner: whether GitHub
-// answered, and if so whether the runner was removed (true) or runs a job
-// (false).
+// giveUpAnswer is what came of giving up on an idle runner: whether that is
+// settled, by GitHub's answer or by stopBusy without one, and if so whether
+// the runner was removed (true) or is still registered (false).
 type giveUpAnswer struct {
 	answered, removed bool
 }
@@ -300,9 +302,9 @@ func sortedSets(sets map[setName]bool) []setName {
 // stopped first would leave that job to fail when GitHub stops hearing from
 // it. So the runner's registration goes first, and its place is stopped only
 // once GitHub has accepted that. A runner GitHub will not remove because it
-// is running a job keeps running it, unless stopBusy. A runner whose removal GitHub did not
-// answer, or whose scale set has no live session, keeps its place, to be
-// asked about again at a later tick.
+// is running a job keeps running it, unless stopBusy. A runner whose removal
+// GitHub did not answer keeps its place, to be asked about again at a later
+// tick, and so does one whose scale set has no live session, unless stopBusy.
 func (s *Service) giveUp(ctx context.Context, idle []idleRunner) []giveUpAnswer {
 	answers := make([]giveUpAnswer, len(idle))
 	for i, r := range idle {
@@ -313,11 +315,11 @@ func (s *Service) giveUp(ctx context.Context, idle []idleRunner) []giveUpAnswer 
 }
 
 func (s *Service) giveUpOne(ctx context.Context, r idleRunner) giveUpAnswer {
-	running := false
-	if r.run.RunnerID > 0 {
-		if r.set == nil {
-			return giveUpAnswer{}
-		}
+	running, unasked := false, r.run.RunnerID > 0 && r.set == nil
+	if unasked && !r.stopBusy {
+		return giveUpAnswer{}
+	}
+	if r.run.RunnerID > 0 && !unasked {
 		err := r.set.RemoveRunner(ctx, int64(r.run.RunnerID))
 		running = errors.Is(err, scaleset.JobStillRunningError)
 		if running && !r.stopBusy {
@@ -330,17 +332,21 @@ func (s *Service) giveUpOne(ctx context.Context, r idleRunner) giveUpAnswer {
 			return giveUpAnswer{}
 		}
 	}
-	if running {
+	switch {
+	case unasked:
+		s.Log.Warn(r.why+"; its scale set has no open session, so GitHub cannot be asked to remove it; stopping it anyway",
+			"place", r.place, "runner", r.run.RunnerName, "repo", r.run.Repo, "job", cmp.Or(r.run.RanJob, r.run.JobName))
+	case running:
 		s.Log.Warn(r.why+"; stopping the running job", "place", r.place, "runner", r.run.RunnerName,
 			"repo", r.run.Repo, "job", cmp.Or(r.run.RanJob, r.run.JobName))
-	} else {
+	default:
 		s.Log.Info(r.why+"; removed it from its scale set, stopping it", "place", r.place, "runner", r.run.RunnerName)
 	}
 	if err := s.launcher.Stop(r.place); err != nil {
 		s.Log.Warn("stop failed", "place", r.place, "err", err)
 		return giveUpAnswer{}
 	}
-	return giveUpAnswer{answered: true, removed: !running}
+	return giveUpAnswer{answered: true, removed: !running && !unasked}
 }
 
 // recordGiveUpsLocked keeps what GitHub answered for each runner given up

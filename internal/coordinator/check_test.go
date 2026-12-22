@@ -53,6 +53,49 @@ func TestMovedPlaceIsStoppedOnlyByItsOwnMachinesCheck(t *testing.T) {
 	}
 }
 
+// Intent (README, "Machine check": the job stops even when GitHub cannot be
+// asked): a failed check ends an opted-in machine's job whose scale set has no
+// open session, and the runner is removed at GitHub once a session opens.
+func TestFailedCheckStopsAJobWhoseScaleSetHasNoSession(t *testing.T) {
+	cfg := &config.Config{StateDir: t.TempDir(), GitHub: config.GitHub{Repos: []string{"octo-org/app"}},
+		Pools: []config.Pool{{Label: "ru-linux"}},
+		Machines: []config.Machine{{Name: "box", SSH: []string{"ci@box"}, CheckMaxAgeSeconds: 600, StopWhenCheckFails: true,
+			Places: []config.Place{{ID: "box-1", Provider: config.ProviderDocker, Pools: []string{"ru-linux"}, Cores: 2, MemoryMB: 4096}}}}}
+	launcher := newFakeLauncher()
+	f := loadFixture(t, "waiting-jobs.json")
+	h := newHarness(t, cfg, launcher, map[string]*fakeSet{})
+	h.now = f.Now
+	pass := true
+	h.svc.CheckReader = func(context.Context, config.Machine) (agent.Check, error) {
+		return agent.Check{Recorded: true, Pass: pass}, nil
+	}
+	h.feedRange(f, 0, 1)
+	h.want(map[string]string{"box-1": verify})
+	startedJob(t, h.cfg, "box-1")
+	run, _ := readPlaceRun(h.cfg, "box-1")
+	set := h.sets[setKey("octo-org/app", "ru-linux")]
+	h.svc.RemoveSet("octo-org/app", "ru-linux", set)
+
+	pass = false
+	for range 2 {
+		h.now = h.now.Add(time.Minute)
+		h.svc.Place(context.Background())
+	}
+	if !slices.Equal(launcher.stopped, []string{"box-1"}) {
+		t.Fatalf("stopped %v, want box-1 once", launcher.stopped)
+	}
+	launcher.finish(t, "box-1")
+	h.svc.Tidy(context.Background())
+	if len(set.removed) != 0 {
+		t.Fatalf("removed %v through a closed session", set.removed)
+	}
+	h.svc.AddSet("octo-org/app", "ru-linux", set)
+	h.svc.Tidy(context.Background())
+	if !slices.Equal(set.removed, []int64{int64(run.RunnerID)}) {
+		t.Fatalf("removed %v once a session opened, want runner %d", set.removed, run.RunnerID)
+	}
+}
+
 // Intent (README, "Machine check": a passing machine takes jobs): another
 // Mac that keeps no check and is slow to say which VMs it runs does not age a
 // checked machine's reading past use.

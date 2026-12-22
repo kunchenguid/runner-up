@@ -127,12 +127,14 @@ func recordCheckMain(args []string) int {
 }
 
 // capped keeps the first checkOutputMax bytes written to it.
-type capped struct{ bytes.Buffer }
+type capped struct{ kept bytes.Buffer }
 
 func (c *capped) Write(p []byte) (int, error) {
-	c.Buffer.Write(p[:min(len(p), max(checkOutputMax-c.Len(), 0))])
+	c.kept.Write(p[:min(len(p), checkOutputMax-c.kept.Len())])
 	return len(p), nil
 }
+
+func (c *capped) String() string { return c.kept.String() }
 
 // runCheck runs the check program. Exit 0 passes. A line "pools: a, b" of
 // its output narrows the pools a passing machine takes, and the first other

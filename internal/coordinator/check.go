@@ -219,8 +219,9 @@ func (s *Service) CheckedPools(p config.Place) (pools []string, why string) {
 // endCheckFailed ends the runner of every place whose machine opted in
 // (stopWhenCheckFails) and whose check was read as failed, job or no job,
 // through giveUp: the owner's choice ends a job GitHub will not let the
-// runner be removed from, and GitHub is asked to remove that runner again
-// once its place is stopped (removeUnused). A borrow is the owner's own
+// runner be removed from, or whose scale set has no live session to ask
+// through, and GitHub is asked to remove that runner once its place is stopped
+// and a session is live (removeUnused). A borrow is the owner's own
 // command and is left alone. It is called with pass held, and calls out with
 // mu let go.
 func (s *Service) endCheckFailed(ctx context.Context) {

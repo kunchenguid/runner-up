@@ -87,6 +87,12 @@ func TestCheckAgentKeepsTheLatestResult(t *testing.T) {
 	if got := e.readCheck("machine"); !got.Recorded || got.Pass || got.Pools != nil || got.Reason != "the lid is open" {
 		t.Fatalf("a failing check was kept as %+v", got)
 	}
+	// Only the first 64 KB of each output stream is kept, so a check that
+	// floods one cannot fill the machine's memory.
+	e.recordCheck("machine", `printf '%70000s\nlate\n' ''; printf '%70000s\nlate\n' '' >&2; exit 3`)
+	if got := e.readCheck("machine"); got.Pass || got.Reason != "exit status 3" {
+		t.Fatalf("a check that flooded its output was kept as %+v", got)
+	}
 	// The check's own child holds its output open past the timeout.
 	e.recordCheck("machine", `sleep 600 & wait`, "--timeout", "1s")
 	if got := e.readCheck("machine"); got.Pass || got.Reason != "the check did not finish within 1s" {

@@ -807,6 +807,8 @@ runner-up agent record-check [--timeout 1m] -- PROGRAM [ARG...]
   standard error when it fails and printed none.
 - **A narrower pool list** is a line `pools: NAME, NAME`: the machine takes
   only those of its places' pools. `pools:` alone takes none.
+  Only the first 64 KB of output is read, so print this line before anything
+  long.
 - **A check that runs past `--timeout`** fails. Give each probe inside it its
   own time limit too, so one hung service narrows the list instead of failing
   the whole machine.
@@ -906,7 +908,9 @@ A check holds only new starts, unless the machine also sets
 too, and when it fails, removes each running job's runner from its scale set
 and stops the job, which GitHub marks failed. GitHub refuses to remove a runner
 that is running a job; the coordinator stops the job anyway and removes the
-runner once GitHub lets it. Only a result that says fail, or one that is missing
+runner once GitHub lets it. The job also stops when the coordinator has no open
+session for the runner's scale set, as after its pool leaves the setup, and so
+cannot ask GitHub first. Only a result that says fail, or one that is missing
 or too old, stops a job: a reading that fails, a narrower list and a borrow do
 not. A job that started before its machine opted in is left to finish.
 
