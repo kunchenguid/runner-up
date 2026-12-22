@@ -38,6 +38,9 @@ type runners struct {
 	// stopping are the runners whose place the coordinator stopped because
 	// they outlived their finished job, by name (finished.go).
 	stopping map[string]bool
+	// checkStopped are the runners stopped because their machine's check
+	// failed, by name, until their place is retired (check.go).
+	checkStopped map[string]bool
 	// wasted is when each place was last logged free beside a job that fits
 	// it (noteWasteLocked).
 	wasted map[string]time.Time
@@ -58,6 +61,7 @@ func newRunners() runners {
 		failedStarts: map[string]PlaceRest{},
 		finished:     map[string]time.Time{},
 		stopping:     map[string]bool{},
+		checkStopped: map[string]bool{},
 		wasted:       map[string]time.Time{},
 		departed:     map[string]config.Place{},
 		held:         map[string]string{},
@@ -151,6 +155,11 @@ func (s *Service) removeUnused(ctx context.Context, unused []removal) (removed [
 	for _, r := range unused {
 		err := r.set.RemoveRunner(ctx, int64(r.run.RunnerID))
 		r.done()
+		if errors.Is(err, scaleset.JobStillRunningError) && r.run.CheckStopped {
+			// Its job was stopped on purpose: GitHub lets go once it gives up
+			// on the runner.
+			continue
+		}
 		if errors.Is(err, scaleset.JobStillRunningError) {
 			// Its place has ended, yet GitHub gave the runner a job: no runner
 			// is left to run it, and GitHub fails it once it stops hearing
@@ -372,6 +381,7 @@ func (s *Service) retireLocked(p config.Place) {
 	s.noteStartLocked(p, run)
 	removed := s.givenUp[run.RunnerName]
 	delete(s.givenUp, run.RunnerName)
+	delete(s.checkStopped, run.RunnerName)
 	if !run.Started {
 		if run.RunnerID > 0 && !removed {
 			s.unused[unusedKey(run)] = run

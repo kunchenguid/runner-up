@@ -66,6 +66,11 @@ type PlaceRun struct {
 	// StartFailed: the place's agent said the place failed before a job
 	// reached the runner, unasked, or did not start (failedstart.go).
 	StartFailed bool `json:"startFailed,omitempty"`
+	// StopWhenCheckFails is its machine's choice when the runner was
+	// launched, and CheckStopped says the runner was stopped for it
+	// (check.go).
+	StopWhenCheckFails bool `json:"stopWhenCheckFails,omitempty"`
+	CheckStopped       bool `json:"checkStopped,omitempty"`
 }
 
 // ProcLauncher is the real Launcher.

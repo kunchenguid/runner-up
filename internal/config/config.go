@@ -132,10 +132,10 @@ func (r *Release) ArchiveURL(name string) string {
 // GitHub names what the coordinator serves. The sign-in is the GitHub command
 // line's: `gh auth token` gives the coordinator its token.
 type GitHub struct {
-	// Repos get one scale set per pool each: owner/name. A personal account
+	// Repos get one scale set per pool that serves them: owner/name. A personal account
 	// has no organization-wide runners, so its repositories are listed here.
 	Repos []string `json:"repos,omitempty"`
-	// Orgs get one scale set per pool each, serving every repository the
+	// Orgs get one scale set per pool without repos each, serving every repository the
 	// runner group allows. The sign-in needs the admin:org scope.
 	Orgs []string `json:"orgs,omitempty"`
 	// RunnerGroup is the organization runner group the scale sets join;
@@ -153,6 +153,10 @@ type Pool struct {
 	// Leave both out to keep the place's size, for existing setups.
 	Cores    int `json:"cores,omitempty"`
 	MemoryMB int `json:"memoryMB,omitempty"`
+	// Repos, when set, are the only repositories the pool serves, each one of
+	// github.repos: no other repository, and no organization, gets a scale
+	// set for it (Config.Serves).
+	Repos []string `json:"repos,omitempty"`
 }
 
 // Size is the pool's configured reservation, or zero for a legacy pool.
@@ -192,6 +196,14 @@ type Machine struct {
 	// keep running and writing; the floor holds only new starts. Zero reads
 	// nothing.
 	MinFreeDiskMB int `json:"minFreeDiskMB,omitempty"`
+	// CheckMaxAgeSeconds, when set, has the coordinator read the result of
+	// the machine's own check (agent record-check) and hold its places back
+	// while the check fails. A result older than this counts as failed. Zero
+	// reads nothing.
+	CheckMaxAgeSeconds int `json:"checkMaxAgeSeconds,omitempty"`
+	// StopWhenCheckFails also ends the jobs the machine is running when its
+	// check fails. A job keeps the choice it started with.
+	StopWhenCheckFails bool `json:"stopWhenCheckFails,omitempty"`
 	// Priority is the level its places take unless a place sets its own:
 	// 0, the default, is tried first (Place.Level).
 	Priority int     `json:"priority,omitempty"`
@@ -463,7 +475,20 @@ func (c *Config) Validate() error {
 		if p.Cores < 0 || p.MemoryMB < 0 || (p.Cores == 0) != (p.MemoryMB == 0) {
 			return fmt.Errorf("pool %q: set positive cores and memoryMB together, or leave both out", p.Label)
 		}
+		if p.Repos != nil && len(p.Repos) == 0 {
+			return fmt.Errorf("pool %q: repos lists no repository; name some, or leave it out", p.Label)
+		}
+		for i, r := range p.Repos {
+			if !slices.Contains(c.GitHub.Repos, r) || slices.Contains(p.Repos[:i], r) {
+				return fmt.Errorf("pool %q: repos names %q, which must be one of github.repos, listed once", p.Label, r)
+			}
+		}
 		labels[p.Label] = true
+	}
+	for _, t := range c.Targets() {
+		if !slices.ContainsFunc(c.Pools, func(p Pool) bool { return c.Serves(t, p.Label) }) {
+			return fmt.Errorf("no pool serves %q: every pool's repos leaves it out", t)
+		}
 	}
 	machines := map[string]bool{}
 	ids := map[string]bool{}
@@ -493,6 +518,15 @@ func (c *Config) Validate() error {
 		}
 		if m.MinFreeDiskMB > 0 && m.OS == "windows" {
 			return fmt.Errorf("machine %q: minFreeDiskMB is read only on Linux and macOS machines", m.Name)
+		}
+		if m.CheckMaxAgeSeconds < 0 {
+			return fmt.Errorf("machine %q: checkMaxAgeSeconds must not be negative", m.Name)
+		}
+		if m.CheckMaxAgeSeconds > 0 && m.OS == "windows" {
+			return fmt.Errorf("machine %q: checkMaxAgeSeconds is read only on Linux and macOS machines", m.Name)
+		}
+		if m.StopWhenCheckFails && m.CheckMaxAgeSeconds == 0 {
+			return fmt.Errorf("machine %q: stopWhenCheckFails needs checkMaxAgeSeconds, or no check is read", m.Name)
 		}
 		if m.MinAvailableMemoryMB > 0 && m.MemoryMB > 0 && m.MinAvailableMemoryMB >= m.MemoryMB {
 			return fmt.Errorf("machine %q: minAvailableMemoryMB must leave its places some of its memoryMB", m.Name)
@@ -726,8 +760,19 @@ func checkLabel(l string) error {
 	return nil
 }
 
+// Serves says whether pool label has a scale set for target, a repository or
+// organization.
+func (c *Config) Serves(target, label string) bool {
+	for _, p := range c.Pools {
+		if p.Label == label {
+			return p.Repos == nil || slices.Contains(p.Repos, target)
+		}
+	}
+	return false
+}
+
 // Targets are the repositories and organizations, each with one scale set per
-// pool.
+// pool that serves it.
 func (c *Config) Targets() []string {
 	return append(append([]string{}, c.GitHub.Repos...), c.GitHub.Orgs...)
 }

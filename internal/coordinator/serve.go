@@ -69,7 +69,8 @@ func Serve(ctx context.Context, cfg *config.Config, o ServeOptions) int {
 	up.Service = svc
 	// Each reader is used only while the setup needs it: label and workflow
 	// reads while an order rule does, VM reads of the Macs with tart places,
-	// free-memory and free-disk reads of the machines with a floor.
+	// free-memory and free-disk reads of the machines with a floor, check reads
+	// of the machines that keep one.
 	if o.API != nil {
 		svc.RunReader = o.API.RunClosed
 		svc.LabelReader = o.API.PullLabels
@@ -78,6 +79,7 @@ func Serve(ctx context.Context, cfg *config.Config, o ServeOptions) int {
 	svc.VmReader = ReadVMs
 	svc.MemReader = ReadMemory
 	svc.DiskReader = ReadDisk
+	svc.CheckReader = ReadCheck
 	svc.StatusReader = ReadGitHubStatus(http.DefaultClient, StatusURL)
 	// serving ends when ctx does, or to restart as a new version.
 	serving, stopServing := context.WithCancel(ctx)

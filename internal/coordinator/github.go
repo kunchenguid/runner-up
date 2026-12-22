@@ -182,7 +182,9 @@ func (ss *Sessions) Match(cfg *config.Config) {
 			group = cfg.RunnerGroup()
 		}
 		for _, label := range cfg.Labels() {
-			want = append(want, sessionKey{target, label, group})
+			if cfg.Serves(target, label) {
+				want = append(want, sessionKey{target, label, group})
+			}
 		}
 	}
 	ss.mu.Lock()

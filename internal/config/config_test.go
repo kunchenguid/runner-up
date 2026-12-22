@@ -112,6 +112,66 @@ func TestFreeMemoryFloorsNoPlaceCouldStartUnderAreRefused(t *testing.T) {
 	}
 }
 
+// Intent (README, "Machine check"): a check setting that could never be read,
+// such as a stop with no maximum age to read the check by, is refused.
+func TestMachineCheckSettingsThatCouldNeverBeReadAreRefused(t *testing.T) {
+	mac := func(maxAge int, stop bool, os string) *Config {
+		cfg := initialSetup(t)
+		m := Machine{Name: "mac", OS: os, CheckMaxAgeSeconds: maxAge, StopWhenCheckFails: stop,
+			Places: []Place{{ID: "mac-real", Provider: ProviderHost, Pools: []string{"ru-linux"}, Cores: 6, MemoryMB: 16384}}}
+		if os == "windows" {
+			m.SSH = []string{"ci@pc"}
+			m.Places[0].Provider = ProviderAccount
+		}
+		cfg.Machines = []Machine{m}
+		return cfg
+	}
+	for _, tc := range []struct {
+		maxAge int
+		stop   bool
+		os     string
+		want   string
+	}{
+		{-1, false, "", "checkMaxAgeSeconds must not be negative"},
+		{300, false, "windows", "checkMaxAgeSeconds is read only on Linux and macOS"},
+		{0, true, "", "stopWhenCheckFails needs checkMaxAgeSeconds"},
+	} {
+		if err := mac(tc.maxAge, tc.stop, tc.os).Validate(); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("maximum age %d, stop %v on %q: %v, want %q", tc.maxAge, tc.stop, tc.os, err, tc.want)
+		}
+	}
+	if err := mac(300, true, "").Validate(); err != nil {
+		t.Errorf("a checked machine was refused: %v", err)
+	}
+}
+
+// Intent (README, "Pools for some repositories"): a pool's list names
+// repositories the setup serves, and every repository keeps some pool.
+func TestPoolRepositoryListsThatCouldServeNothingAreRefused(t *testing.T) {
+	setup := func(first, second []string) *Config {
+		cfg := initialSetup(t)
+		cfg.GitHub.Repos = []string{"octo-org/app", "octo-org/public-fork"}
+		cfg.Pools = []Pool{{Label: "ru-mac", Repos: first}, {Label: "fork-linux", Repos: second}}
+		return cfg
+	}
+	for _, tc := range []struct {
+		first, second []string
+		want          string
+	}{
+		{[]string{}, nil, "repos"},
+		{[]string{"octo-org/other"}, nil, "octo-org/other"},
+		{[]string{"octo-org/app", "octo-org/app"}, nil, "once"},
+		{[]string{"octo-org/app"}, []string{"octo-org/app"}, `no pool serves "octo-org/public-fork"`},
+	} {
+		if err := setup(tc.first, tc.second).Validate(); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("pool repos %v and %v: %v, want %q", tc.first, tc.second, err, tc.want)
+		}
+	}
+	if err := setup([]string{"octo-org/app"}, nil).Validate(); err != nil {
+		t.Errorf("a pool limited to one repository was refused: %v", err)
+	}
+}
+
 // Intent (README, "Setup file", minFreeDiskMB): a machine's free-disk floor
 // is a whole number of MB, read only where the agent can read it.
 func TestFreeDiskFloorsAreReadOnlyOnLinuxAndMacOS(t *testing.T) {

@@ -30,6 +30,8 @@ func (s *Service) Place(ctx context.Context) {
 	s.refreshVMs(ctx)
 	s.refreshMemory(ctx)
 	s.refreshDisk(ctx)
+	s.refreshCheck(ctx)
+	s.endCheckFailed(ctx)
 	s.refreshOutage(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -184,7 +186,8 @@ func (s *Service) start(ctx context.Context, cfg *config.Config, set SetClient, 
 	}
 	os.Remove(filepath.Join(cfg.PlaceDir(p.ID), "usage.json"))
 	run := PlaceRun{RunnerName: name, RunnerID: runnerID, Target: j.Target, Pool: j.Pool, Repo: j.Repo,
-		RequestID: j.RequestID, JobName: j.Name, LaunchedAt: at, Reservation: share(p)}
+		RequestID: j.RequestID, JobName: j.Name, LaunchedAt: at, Reservation: share(p),
+		StopWhenCheckFails: cfg.Machine(p.Machine).StopWhenCheckFails}
 	if err := writePlaceRun(cfg, p.ID, run); err != nil {
 		return name, err
 	}
