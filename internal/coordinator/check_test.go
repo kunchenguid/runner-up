@@ -52,3 +52,31 @@ func TestMovedPlaceIsStoppedOnlyByItsOwnMachinesCheck(t *testing.T) {
 		t.Fatalf("stopped %v, want box-1, whose job runs on the machine that fails", launcher.stopped)
 	}
 }
+
+// Intent (README, "Machine check": a passing machine takes jobs): another
+// Mac that keeps no check and is slow to say which VMs it runs does not age a
+// checked machine's reading past use.
+func TestSlowMacWithoutACheckLeavesCheckedMachinesTakingJobs(t *testing.T) {
+	cfg := &config.Config{StateDir: t.TempDir(), GitHub: config.GitHub{Repos: []string{"octo-org/app"}},
+		Pools: []config.Pool{{Label: "ru-linux"}, {Label: "ru-mac"}},
+		Machines: []config.Machine{
+			{Name: "box", SSH: []string{"ci@box"}, CheckMaxAgeSeconds: 600, Places: []config.Place{
+				{ID: "box-1", Provider: config.ProviderDocker, Pools: []string{"ru-linux"}, Cores: 2, MemoryMB: 4096}}},
+			{Name: "mac", SSH: []string{"ci@mac"}, Places: []config.Place{
+				{ID: "mac-1", Provider: config.ProviderTart, Pools: []string{"ru-mac"}, Cores: 2, MemoryMB: 4096,
+					Image: "ghcr.io/cirruslabs/macos-sequoia-base:latest"}}},
+		}}
+	f := loadFixture(t, "waiting-jobs.json")
+	h := newHarness(t, cfg, newFakeLauncher(), map[string]*fakeSet{})
+	h.now = f.Now
+	h.svc.CheckReader = func(context.Context, config.Machine) (agent.Check, error) {
+		return agent.Check{Recorded: true, Pass: true}, nil
+	}
+	// The Mac answers only once the whole of ReadVMs' wait has passed.
+	h.svc.VmReader = func(context.Context, config.Machine) ([]string, error) {
+		h.now = h.now.Add(vmReadBudget + time.Second)
+		return nil, errNoAnswer
+	}
+	h.feedRange(f, 0, 1)
+	h.want(map[string]string{"box-1": verify})
+}

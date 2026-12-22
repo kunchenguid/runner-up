@@ -27,11 +27,12 @@ func (s *Service) Place(ctx context.Context) {
 	s.refreshLabels(ctx)
 	s.refreshRunWorkflows(ctx)
 	s.forgetClosedRuns(ctx)
-	// First, so a machine that does not answer rests before it is waited on
-	// again for its other readings.
+	s.refreshVMs(ctx)
+	// After the Macs' VMs, whose slow reading would age the checks past use,
+	// and before memory and disk, so a machine that does not answer rests
+	// before it is waited on for those.
 	s.refreshCheck(ctx)
 	s.endCheckFailed(ctx)
-	s.refreshVMs(ctx)
 	s.refreshMemory(ctx)
 	s.refreshDisk(ctx)
 	s.refreshOutage(ctx)
