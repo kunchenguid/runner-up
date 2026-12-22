@@ -18,7 +18,7 @@ A new provider earns its place by meeting these rules exactly as every existing 
 A job that has started runs to its end: a coordinator restart, a setup change, an update or a down machine never stops it.
 Stopping a running job happens only by the owner's explicit, opt-in choice, such as a drain told to stop what still runs after a grace period, never by default and never by runner-up's own judgment.
 Changes apply to the next job a place takes, and a running job keeps the setup and reservation it started with.
-GitHub owns a job's fate: runner-up removes a runner from its scale set before it stops the runner, and a runner GitHub says is busy keeps its job.
+GitHub owns a job's fate: runner-up removes a runner from its scale set before it stops the runner, and a runner GitHub says is busy keeps its job, unless the owner's opt-in choice stops it, as `stopWhenCheckFails` does.
 Rerunning a failed job is left to GitHub and the repository, even when the place under it died.
 When runner-up cannot know what GitHub or a machine is doing, it waits and asks again instead of guessing.
 A machine that cannot be reached rests instead of churning registrations, and takes jobs again once its agent answers.

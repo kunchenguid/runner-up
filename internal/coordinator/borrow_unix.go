@@ -247,6 +247,8 @@ func (s *Service) refreshBorrowsLocked() {
 					r.Reason = p.ID + ": drained for " + strconv.Quote(d.Label)
 				} else if busy, why := s.PlaceBusy(p); busy {
 					r.Reason = p.ID + ": " + string(why)
+				} else if pools, why := s.CheckedPools(p); !slices.Contains(pools, j.Pool) {
+					r.Reason = p.ID + ": " + why
 				} else {
 					r.Reason = "waiting for placement"
 					break

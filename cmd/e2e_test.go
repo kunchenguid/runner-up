@@ -67,7 +67,7 @@ type actionsStandIn struct {
 	busy    map[int64]bool
 	refused []int64
 	// containerUp, when set, says whether the place's container runs; up
-	// records its answer at each removal.
+	// records its answer at each removal asked for.
 	containerUp func() bool
 	up          []bool
 }
@@ -204,6 +204,9 @@ func (a *actionsStandIn) serve(w http.ResponseWriter, r *http.Request) {
 			"encodedJITConfig": jit})
 	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/tenant/_apis/distributedtask/pools/0/agents/"):
 		id, _ := strconv.ParseInt(strings.TrimPrefix(path, "/tenant/_apis/distributedtask/pools/0/agents/"), 10, 64)
+		if a.containerUp != nil {
+			a.up = append(a.up, a.containerUp())
+		}
 		if a.busy[id] {
 			// GitHub's answer, as it refused a runner it had given a job.
 			a.refused = append(a.refused, id)
@@ -212,9 +215,6 @@ func (a *actionsStandIn) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.removed = append(a.removed, id)
-		if a.containerUp != nil {
-			a.up = append(a.up, a.containerUp())
-		}
 		reply(http.StatusNoContent, nil)
 	default:
 		a.stray = append(a.stray, r.Method+" "+r.URL.String())

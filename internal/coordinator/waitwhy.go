@@ -98,6 +98,9 @@ func (v *snapshot) placeWhy(p config.Place, j plan.Job, now time.Time) string {
 	case s.held[p.ID] != "":
 		return "held: " + s.held[p.ID]
 	}
+	if pools, why := s.CheckedPools(p); !slices.Contains(pools, j.Pool) {
+		return why
+	}
 	d := s.drainOf(p.ID)
 	switch {
 	case d != nil && d.Drained.IsZero():

@@ -137,7 +137,8 @@ func ensureScaleSet(ctx context.Context, c *scaleset.Client, target, group, labe
 }
 
 // Sessions keeps one scale set session open for each repository or
-// organization and pool of the setup the coordinator runs. A setup change
+// organization and pool that serves it (Config.Serves) in the setup the
+// coordinator runs. A setup change
 // opens the sessions of the scale sets it adds and closes those of the ones
 // it removes; every other session stays open through it, except a session
 // that stopped because GitHub could not find its repository or organization
@@ -182,7 +183,9 @@ func (ss *Sessions) Match(cfg *config.Config) {
 			group = cfg.RunnerGroup()
 		}
 		for _, label := range cfg.Labels() {
-			want = append(want, sessionKey{target, label, group})
+			if cfg.Serves(target, label) {
+				want = append(want, sessionKey{target, label, group})
+			}
 		}
 	}
 	ss.mu.Lock()

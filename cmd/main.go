@@ -61,6 +61,9 @@ On each machine (run by the coordinator):
   agent vms              list the macOS virtual machines running here
   agent memory           show the memory free here and what its places use
   agent disk             show the disk free where the places here write
+  agent check            show the latest check result here
+  agent record-check     run this machine's own check, from its timer, and
+                         keep the result: -- PROGRAM [ARG...]
   agent run|clean        run one job in a place, or clean up after one
   agent attach           reconnect to a place's run after a dropped connection
   agent measure          run a tart guest's runner and sample its use
@@ -241,10 +244,11 @@ func status(cfg *config.Config, w io.Writer) int {
 	svc := &coordinator.Service{Cfg: cfg, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	var st coordinator.SavedState
 	saved := config.ReadJSON(filepath.Join(cfg.StateDir, "state.json"), &st) == nil
-	// The coordinator's latest free-memory and free-disk readings say why a
-	// place waits under its machine's floors.
+	// The coordinator's latest free-memory, free-disk and check readings say
+	// why a place waits under its machine's floors, or rests on its check.
 	svc.Memory = st.Memory
 	svc.Disk = st.Disk
+	svc.Checks = st.Checks
 	if st.Outage != nil {
 		svc.Outage = *st.Outage
 	}
@@ -270,8 +274,17 @@ func status(cfg *config.Config, w io.Writer) int {
 				}
 			}
 		}
+		pools, checkWhy := svc.CheckedPools(p)
+		checkResting, checkNarrowed := svc.CheckStatus(p)
 		state := "free"
-		if busy {
+		if checkWhy != "" {
+			state = "free, takes only " + strings.Join(pools, ", ") + " (" + checkNarrowed + ")"
+		}
+		// A machine that does not answer is not read, so its check says
+		// nothing new.
+		if _, down := st.Unreachable[p.Machine]; len(pools) == 0 && !why.Runs() && !down {
+			state = "resting (" + checkResting + ")"
+		} else if busy {
 			state = "busy (" + string(why) + ")"
 		} else if since, ok := st.Unreachable[p.Machine]; ok {
 			state = "resting (agent unreachable since " + since.Local().Format(time.RFC3339) + ")"
@@ -344,6 +357,9 @@ func checkConfig(cfg *config.Config, w io.Writer) int {
 		fmt.Fprintln(w, machineLine(m))
 	}
 	for _, p := range cfg.Pools {
+		if p.Repos != nil {
+			fmt.Fprintf(w, "pool %s serves only %s\n", p.Label, strings.Join(p.Repos, ", "))
+		}
 		if p.Cores > 0 {
 			fmt.Fprintf(w, "pool %s: each job reserves %d cores, %d MB; overrides place sizes\n", p.Label, p.Cores, p.MemoryMB)
 		}
@@ -443,6 +459,12 @@ func machineLine(m config.Machine) string {
 	}
 	if m.MinFreeDiskMB > 0 {
 		floor += fmt.Sprintf("; a place starts only while %d MB of disk is free", m.MinFreeDiskMB)
+	}
+	if m.CheckMaxAgeSeconds > 0 {
+		floor += fmt.Sprintf("; its places take jobs while its check passes, from a result at most %d s old", m.CheckMaxAgeSeconds)
+	}
+	if m.StopWhenCheckFails {
+		floor += "; a failed check stops its running jobs"
 	}
 	if m.Cores == 0 && m.MemoryMB == 0 {
 		return line + "; nothing counted" + floor

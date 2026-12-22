@@ -13,7 +13,8 @@ import (
 
 // A machine whose agent cannot be reached rests. Its place runner records it
 // when ssh to the machine fails, which ssh says by exiting 255: the
-// connection was refused, timed out or dropped. While a machine rests its
+// connection was refused, timed out or dropped. A reading of the machine's
+// check that gets no answer records it too (refreshCheck). While a machine rests its
 // free places take no job, so no job is acquired and no runner registered for
 // them, and the job the runner was started for, waiting again, goes to
 // another place. Every reachAskEvery the coordinator asks the machine's agent
@@ -22,8 +23,9 @@ import (
 
 // machines is what the coordinator knows of its machines beyond the setup:
 // which rest because their agent could not be reached, which macOS VMs
-// each Mac runs (vmlimit.go), and how much memory and disk is free on each
-// machine with a floor (memfloor.go, diskfloor.go).
+// each Mac runs (vmlimit.go), how much memory and disk is free on each
+// machine with a floor (memfloor.go, diskfloor.go), and what each machine's
+// own check says (check.go).
 type machines struct {
 	// unreachable are the resting machines, by name, with when each was found
 	// unreachable, and reachAsked when each was last asked.
@@ -51,6 +53,13 @@ type machines struct {
 	DiskReader diskReader
 	Disk       map[string]DiskReading
 
+	// CheckReader, set while serving, reads the check of each machine that
+	// keeps one; Checks is the latest reading by machine, and checkSaid what
+	// was last logged of it.
+	CheckReader checkReader
+	Checks      map[string]CheckReading
+	checkSaid   map[string]string
+
 	// StatusReader, set while serving, reads GitHub's status for a setup that
 	// holds starts for an outage (outage.go); Outage is the latest reading.
 	StatusReader statusReader
@@ -66,6 +75,8 @@ func newMachines() machines {
 		vmsRead:     map[string]time.Time{},
 		Memory:      map[string]MemoryReading{},
 		Disk:        map[string]DiskReading{},
+		Checks:      map[string]CheckReading{},
+		checkSaid:   map[string]string{},
 	}
 }
 

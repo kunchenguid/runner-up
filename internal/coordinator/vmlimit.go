@@ -98,6 +98,9 @@ type machineReading[T any] struct {
 	err   error
 }
 
+// errNoAnswer is a reading the machine did not answer in time.
+var errNoAnswer = errors.New("no answer")
+
 // readAtOnce asks every machine in due at once, within budget for them all,
 // so one machine slow to answer never delays placement by more than that. A
 // machine that has not answered by then has an error. It is called with mu
@@ -129,7 +132,7 @@ func readAtOnce[T any](ctx context.Context, due []config.Machine, budget time.Du
 	}
 	for _, m := range due {
 		if _, ok := got[m.Name]; !ok {
-			got[m.Name] = machineReading[T]{err: fmt.Errorf("no answer within %s", budget)}
+			got[m.Name] = machineReading[T]{err: fmt.Errorf("%w within %s", errNoAnswer, budget)}
 		}
 	}
 	return got

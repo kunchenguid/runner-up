@@ -189,9 +189,10 @@ The agent needs none of these, so machines may run Windows.
 | --- | --- |
 | **setup** | the setup file: a JSON file naming the repositories, pools, machines and places to serve. `init` and `machine add` write it, and you may edit it (see [Setup file](#setup-file)) |
 | **place** | where one job runs at a time on a machine: a Docker container, a KVM, tart or Hyper-V virtual machine, an Apple container guest, a Windows account, or the machine itself (a host place). Each job gets a fresh one, except on a host place |
-| **pool** | a label jobs ask for in `runs-on`. Each place serves one or more pools, and a pool may set the cores and memory each of its jobs reserves |
+| **pool** | a label jobs ask for in `runs-on`. Each place serves one or more pools, and a pool may set the cores and memory each of its jobs reserves. A pool may also [serve only some repositories](#pools-for-some-repositories) |
 | **room** | cores and memory set aside. A machine keeps room for its owner (1 core and 1024 MB by default), and the first-ranked job waiting only for cores or memory keeps room on one machine until it fits |
-| **rest** | a machine whose agent cannot be reached rests: its places take no job until the agent answers again (see [When a machine is down](#when-a-machine-is-down)). A place whose runner fails to start rests for a while (see [When a place fails to start](#when-a-place-fails-to-start)) |
+| **rest** | a machine whose agent cannot be reached rests: its places take no job until the agent answers again (see [When a machine is down](#when-a-machine-is-down)). A place whose runner fails to start rests for a while (see [When a place fails to start](#when-a-place-fails-to-start)). So does a machine whose check fails |
+| **check** | a program of your own that a machine runs on its own timer to say whether it may take jobs, and which pools (see [Machine check](#machine-check)) |
 | **borrow** | reserving a tart place on a Mac for a command of your own for a while, instead of a job (see [Borrowing a virtual Mac](#borrowing-a-virtual-mac)) |
 | **drain** | pausing named places until named jobs have run there with nothing else running (see [Draining places](#draining-places)) |
 
@@ -527,7 +528,8 @@ loses its places' jobs all the same.
 
 When a place's runner cannot reach its machine's agent, because SSH was
 refused or timed out, or is stopped while the machine is out of reach, the
-machine rests. Its places
+machine rests. So does a machine whose [check](#machine-check) cannot be read
+because it does not answer. A resting machine's places
 take no job, so the coordinator acquires no job and registers no runner for
 them, and the job the runner was started for goes to another place, in line
 from where it was. Once a minute the coordinator asks the machine's agent its
@@ -660,7 +662,9 @@ pool reserves that size, whichever place runs it. It replaces the place's
 size keeps the place's existing size. `check-config` rejects partial sizes
 and sizes that never fit a machine serving the pool, after its owner's room. A machine
 may also keep a [free-memory floor](#free-memory-floor) for its owner, and a
-[free-disk floor](#free-disk-floor).
+[free-disk floor](#free-disk-floor), and take jobs only while its own
+[check](#machine-check) passes. A pool may
+[serve only some repositories](#pools-for-some-repositories).
 
 A host job is not held to its reservation by the operating system. Jobs receive
 `RUNNER_UP_CORES` and `RUNNER_UP_MEMORY_MB`; use them to set worker counts and
@@ -783,6 +787,152 @@ a Mac whose VM and host places together write up to
 {"name": "mac", "cores": 14, "memoryMB": 65536, "minFreeDiskMB": 40960}
 ```
 
+### Machine check
+
+Some rules only a machine can judge for itself: whether it is on mains power,
+whether a service its jobs need still answers, whether its owner is using it.
+A check is a program of your own that the machine runs on its own timer. The
+coordinator reads the latest result and holds the machine's places back while
+it fails.
+
+On the machine, `agent record-check` runs the program and keeps a dated
+result:
+
+```sh
+runner-up agent record-check [--timeout 1m] -- PROGRAM [ARG...]
+```
+
+- **Pass or fail** is the program's exit status: 0 passes.
+- **The reason** is the first line it prints to standard output, or to
+  standard error when it fails and printed none.
+- **A narrower pool list** is a line `pools: NAME, NAME`: the machine takes
+  only those of its places' pools. `pools:` alone takes none.
+  Only the first 64 KB of output is read, so print this line before anything
+  long.
+- **A check that runs past `--timeout`** fails. Give each probe inside it its
+  own time limit too, so one hung service narrows the list instead of failing
+  the whole machine.
+
+This check for a Mac drops only the simulator pool when the simulator service
+hangs:
+
+```sh
+#!/bin/sh
+if ! perl -e 'alarm 20; exec @ARGV' xcrun simctl list >/dev/null 2>&1; then
+  echo "pools: mac-build"
+  echo "the simulator service does not answer"
+fi
+```
+
+`record-check` exits 0 once it has kept a result, pass or fail. Run it from a
+timer as the user the coordinator signs in as, with the same
+`XDG_STATE_HOME` if you set one, so the agent reads what the timer wrote. On a
+Mac, a launchd agent in `~/Library/LaunchAgents/dev.runner-up.check.plist`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>dev.runner-up.check</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/ci/.local/bin/runner-up</string>
+    <string>agent</string>
+    <string>record-check</string>
+    <string>--</string>
+    <string>/Users/ci/bin/runner-check</string>
+  </array>
+  <key>StartInterval</key><integer>60</integer>
+  <key>RunAtLoad</key><true/>
+</dict>
+</plist>
+```
+
+Load it with `launchctl bootstrap "gui/$(id -u)"
+~/Library/LaunchAgents/dev.runner-up.check.plist`. A LaunchAgent runs only while
+its user has a login session. On a Mac you reach only over SSH, put the same
+file in `/Library/LaunchDaemons`, add `<key>UserName</key><string>ci</string>`,
+and load it with `sudo launchctl bootstrap system
+/Library/LaunchDaemons/dev.runner-up.check.plist`.
+
+On Linux, a systemd timer (`systemctl --user enable --now
+runner-up-check.timer`, with lingering on so it runs while nobody is signed
+in):
+
+```ini
+# ~/.config/systemd/user/runner-up-check.service
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/runner-up agent record-check -- %h/bin/runner-check
+
+# ~/.config/systemd/user/runner-up-check.timer
+[Timer]
+OnStartupSec=10s
+OnUnitActiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
+```
+
+Then tell the setup how old a result may be, beside the machine's `places`:
+
+```json
+{"name": "mac", "checkMaxAgeSeconds": 300}
+```
+
+The coordinator reads the result through the agent (`runner-up agent check`)
+on the [free-memory floor's cadence](#free-memory-floor). The read returns at
+once, whatever the check is doing, so set `checkMaxAgeSeconds` to a few of
+the timer's intervals.
+
+- **A failed check rests the machine.** Its places take no job, and
+  `runner-up status` shows them as, for example, `resting (check failed: on
+  battery)`. The coordinator logs each change, and a job that waits a minute
+  logs the same reason.
+- **A result older than `checkMaxAgeSeconds` counts as failed**, as does a
+  machine with no result yet, so a timer that stopped does not leave the
+  machine taking jobs. A machine that just woke from sleep rests until its
+  timer runs again.
+- **A narrower list** keeps the machine's other pools. Status shows, for
+  example, `free, takes only mac-build (check: the simulator service does not
+  answer)`.
+- **A reading that fails**, such as from an agent older than this setting,
+  keeps the machine's places waiting until one succeeds, and the failure is
+  logged. So does a result dated in the future, as after a clock is set back.
+  A machine that does not answer [rests](#when-a-machine-is-down).
+
+A check holds only new starts, unless the machine also sets
+`"stopWhenCheckFails": true`. Then the coordinator reads a busy machine's check
+too, and when it fails, removes each running job's runner from its scale set
+and stops the job, which GitHub marks failed. GitHub refuses to remove a runner
+that is running a job; the coordinator stops the job anyway and removes the
+runner once GitHub lets it. The job also stops when the coordinator has no open
+session for the runner's scale set, as after its pool leaves the setup, and so
+cannot ask GitHub first. A runner still waiting for its job is removed and
+stopped too, but only while such a session is open. Only a result that says
+fail, or one that is missing or too old, stops a job: a reading that fails, a
+narrower list and a borrow do not. A job that started before its machine opted
+in is left to finish.
+
+Checks are read only from Linux and macOS machines.
+
+### Pools for some repositories
+
+A pool may list the only repositories it serves, each one of `github.repos`:
+
+```json
+"github": {"repos": ["you/app", "you/public-fork"]},
+"pools": [{"label": "mac-build", "repos": ["you/app"]}, {"label": "fork-linux"}]
+```
+
+No other repository gets a scale set for `mac-build`, so a job there asking for
+that label waits at GitHub; no organization gets one either. A pool without
+`repos` serves every repository and organization, so to keep a public
+repository to one pool, list `repos` on every other pool. `check-config`
+refuses a repository none of the pools serves.
+
 ### Priority levels
 
 A job goes to a free place serving its pool on the machine with the fewest
@@ -798,7 +948,8 @@ A place counts as full while it runs a job or a borrow, while its machine is
 unreachable, cools down after a failed start or is held by a drain, while its
 Mac runs as many virtual Macs as macOS allows, and while its machine lacks the
 room for the job, or the free memory its [floor](#free-memory-floor) needs,
-or is held by its [free-disk floor](#free-disk-floor). A job waiting only for
+or is held by its [free-disk floor](#free-disk-floor) or its
+[check](#machine-check). A job waiting only for
 room keeps it at the lowest level where it waits.
 
 Once a job has waited a minute with no free place, the coordinator logs
@@ -1216,6 +1367,11 @@ cannot read. It allows every other job from the repository itself. Set
   keeps it; a Hyper-V VM or an Apple container guest downloads and checks it
   afresh for each job. The version is pinned (2.338.1), and runners never
   update themselves.
+- **A check is only as good as its last run.** A machine that starts failing
+  keeps taking jobs until its timer runs the check again and the coordinator
+  reads it, and `stopWhenCheckFails` ends jobs as failed, not requeued. A rule
+  that must act at once, such as on losing mains power, belongs on the machine
+  itself.
 - **Host places are not fresh.** A host place runs its job as the SSH user,
   in a folder made for the job and removed after it, and ends every process
   the job started. Its tool cache is kept for the next job. Everything else

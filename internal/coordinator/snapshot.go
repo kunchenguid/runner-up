@@ -71,7 +71,8 @@ func share(p config.Place) config.Share { return config.Share{Cores: p.Cores, Me
 // failed to start while it rests (failedstart.go), and a place on a resting
 // machine until the machine's agent answers (reach.go). A place a drain
 // holds reads as busy until all the drain's places are free, then takes
-// only the jobs the drain admits (drain.go).
+// only the jobs the drain admits (drain.go). A machine's check leaves a place
+// only the pools it names, and a place left none reads as busy (check.go).
 func (v *snapshot) views() []plan.PlaceView {
 	s := v.s
 	now := s.now()
@@ -83,6 +84,8 @@ func (v *snapshot) views() []plan.PlaceView {
 		if !busy && (s.placeRestsLocked(p.ID, now) || s.restingLocked(p.Machine) || s.held[p.ID] != "") {
 			busy = true
 		}
+		p.Pools, _ = s.CheckedPools(p)
+		busy = busy || len(p.Pools) == 0
 		view := plan.PlaceView{Place: p, Busy: busy}
 		if d := s.drainOf(p.ID); d != nil {
 			view.Drain = d.ID

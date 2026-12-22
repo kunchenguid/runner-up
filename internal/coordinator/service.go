@@ -60,6 +60,9 @@ type SavedState struct {
 	// Disk is the latest free-disk reading of each machine with a disk
 	// floor, by name, for runner-up status (diskfloor.go).
 	Disk map[string]DiskReading `json:"disk,omitempty"`
+	// Checks is the latest reading of each machine's own check, by name, for
+	// runner-up status (check.go).
+	Checks map[string]CheckReading `json:"checks,omitempty"`
 	// Outage is the latest reading of GitHub's status, while the setup holds
 	// starts for an outage, for runner-up status (outage.go).
 	Outage *OutageReading `json:"outage,omitempty"`
@@ -77,9 +80,10 @@ type departedPlace struct {
 //     a runner that has not yet taken one
 //   - runners (runners.go, failedstart.go, finished.go): the runners it
 //     started, and what it still owes them and their places
-//   - machines (reach.go, vmlimit.go, memfloor.go, diskfloor.go, outage.go):
-//     which machines rest, which macOS VMs each Mac runs, the free memory and
-//     disk of each machine with a floor, and GitHub's latest reported status
+//   - machines (reach.go, vmlimit.go, memfloor.go, diskfloor.go, check.go,
+//     outage.go): which machines rest, which macOS VMs each Mac runs, the free
+//     memory and disk of each machine with a floor, what each machine's check
+//     says, and GitHub's latest reported status
 //   - reads (reads.go, closedruns.go): what it read from GitHub's API for the
 //     order rules and about quiet runs
 //
@@ -337,7 +341,7 @@ func (s *Service) Handle(target, pool string, msg *scaleset.RunnerScaleSetMessag
 }
 
 func (s *Service) saveLocked() {
-	st := SavedState{Timings: s.timings, Unreachable: s.unreachable, FailedStarts: s.failedStarts, Finished: s.finished, Memory: s.Memory, Disk: s.Disk}
+	st := SavedState{Timings: s.timings, Unreachable: s.unreachable, FailedStarts: s.failedStarts, Finished: s.finished, Memory: s.Memory, Disk: s.Disk, Checks: s.Checks}
 	if !s.Outage.At.IsZero() {
 		st.Outage = &s.Outage
 	}
