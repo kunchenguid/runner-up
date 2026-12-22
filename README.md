@@ -528,12 +528,12 @@ loses its places' jobs all the same.
 
 When a place's runner cannot reach its machine's agent, because SSH was
 refused or timed out, or is stopped while the machine is out of reach, the
-machine rests. Its places
+machine rests. So does a machine whose [check](#machine-check) cannot be read
+because it does not answer. A resting machine's places
 take no job, so the coordinator acquires no job and registers no runner for
 them, and the job the runner was started for goes to another place, in line
 from where it was. Once a minute the coordinator asks the machine's agent its
-version, which costs no call to GitHub. A machine whose [check](#machine-check)
-cannot be read because it does not answer rests the same way. Once it answers, the machine's places
+version, which costs no call to GitHub. Once it answers, the machine's places
 take jobs again. A machine still resting when the coordinator restarts is
 asked at once. `runner-up status` shows a resting machine's places as resting.
 
