@@ -1,0 +1,54 @@
+//go:build !windows
+
+package coordinator
+
+import (
+	"context"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/kunchenguid/runner-up/internal/agent"
+	"github.com/kunchenguid/runner-up/internal/config"
+)
+
+// Intent (VISION.md: "a running job keeps the setup and reservation it
+// started with"): a place a setup change moves while its job runs is still
+// judged by the check of the machine the job runs on.
+func TestMovedPlaceIsStoppedOnlyByItsOwnMachinesCheck(t *testing.T) {
+	dir := t.TempDir()
+	box1 := config.Place{ID: "box-1", Provider: config.ProviderDocker, Pools: []string{"ru-linux"}, Cores: 2, MemoryMB: 4096}
+	setup := func(boxPlaces, bigPlaces []config.Place) *config.Config {
+		machine := func(name string, places []config.Place) config.Machine {
+			return config.Machine{Name: name, SSH: []string{"ci@" + name}, CheckMaxAgeSeconds: 600,
+				StopWhenCheckFails: true, Places: places}
+		}
+		return &config.Config{StateDir: dir, GitHub: config.GitHub{Repos: []string{"octo-org/app"}},
+			Pools: []config.Pool{{Label: "ru-linux"}}, Machines: []config.Machine{machine("box", boxPlaces), machine("big", bigPlaces)}}
+	}
+	launcher := newFakeLauncher()
+	f := loadFixture(t, "waiting-jobs.json")
+	h := newHarness(t, setup([]config.Place{box1}, nil), launcher, map[string]*fakeSet{})
+	h.now = f.Now
+	failing := map[string]bool{}
+	h.svc.CheckReader = func(_ context.Context, m config.Machine) (agent.Check, error) {
+		return agent.Check{Recorded: true, Pass: !failing[m.Name]}, nil
+	}
+	h.feedRange(f, 0, 1)
+	h.want(map[string]string{"box-1": verify})
+	startedJob(t, h.cfg, "box-1")
+	reload(t, h.svc, setup(nil, []config.Place{box1}))
+
+	failing["big"] = true
+	h.now = h.now.Add(time.Minute)
+	h.svc.Place(context.Background())
+	if len(launcher.stopped) != 0 {
+		t.Fatalf("the check of the machine box-1 moved to ended its job: stopped %v", launcher.stopped)
+	}
+	failing["big"], failing["box"] = false, true
+	h.now = h.now.Add(time.Minute)
+	h.svc.Place(context.Background())
+	if !slices.Equal(launcher.stopped, []string{"box-1"}) {
+		t.Fatalf("stopped %v, want box-1, whose job runs on the machine that fails", launcher.stopped)
+	}
+}

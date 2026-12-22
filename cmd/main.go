@@ -275,12 +275,15 @@ func status(cfg *config.Config, w io.Writer) int {
 			}
 		}
 		pools, checkWhy := svc.CheckedPools(p)
+		checkResting, checkNarrowed := svc.CheckStatus(p)
 		state := "free"
 		if checkWhy != "" {
-			state = "free, takes only " + strings.Join(pools, ", ") + " (" + checkWhy + ")"
+			state = "free, takes only " + strings.Join(pools, ", ") + " (" + checkNarrowed + ")"
 		}
-		if len(pools) == 0 && !why.Runs() {
-			state = "resting (" + checkWhy + ")"
+		// A machine that does not answer is not read, so its check says
+		// nothing new.
+		if _, down := st.Unreachable[p.Machine]; len(pools) == 0 && !why.Runs() && !down {
+			state = "resting (" + checkResting + ")"
 		} else if busy {
 			state = "busy (" + string(why) + ")"
 		} else if since, ok := st.Unreachable[p.Machine]; ok {

@@ -1,7 +1,6 @@
 package coordinator
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/actions/scaleset"
 	"github.com/kunchenguid/runner-up/internal/agent"
 	"github.com/kunchenguid/runner-up/internal/config"
 	"github.com/kunchenguid/runner-up/internal/lock"
@@ -38,6 +36,12 @@ type CheckReading struct {
 	Err string `json:"err,omitempty"`
 }
 
+// unreached says a reading failed because the machine itself did not answer.
+func unreached(err error) bool {
+	var exit *exec.ExitError
+	return errors.Is(err, errNoAnswer) || errors.As(err, &exit) && exit.ExitCode() == sshFailed
+}
+
 // ReadCheck asks machine m's agent the latest result of its check.
 func ReadCheck(ctx context.Context, m config.Machine) (agent.Check, error) {
 	c, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -45,7 +49,10 @@ func ReadCheck(ctx context.Context, m config.Machine) (agent.Check, error) {
 	argv := AgentCommand(m, "agent", "check")
 	out, err := exec.CommandContext(c, argv[0], argv[1:]...).Output()
 	if err != nil {
-		return agent.Check{}, fmt.Errorf("%v %s", err, agent.FirstLine(StderrOf(err), nil))
+		if c.Err() != nil {
+			return agent.Check{}, fmt.Errorf("%w from the machine: %v", errNoAnswer, err)
+		}
+		return agent.Check{}, fmt.Errorf("%w %s", err, agent.FirstLine(StderrOf(err), nil))
 	}
 	var check agent.Check
 	if err := json.Unmarshal(out, &check); err != nil {
@@ -92,18 +99,19 @@ func (s *Service) refreshCheck(ctx context.Context) {
 		}
 		s.Checks[m.Name] = read
 		s.logCheckLocked(m)
+		// Resting keeps later passes from waiting on the machine again. A
+		// stopping coordinator cuts its readings short, which says nothing.
+		if ctx.Err() == nil && unreached(r.err) {
+			s.restLocked(m.Name)
+		}
 	}
 }
 
 // logCheckLocked logs what machine m's check comes to when that differs from
-// what was last logged. The age of a stale result changes every reading, so
-// it is told apart by its state alone.
+// what was last logged.
 func (s *Service) logCheckLocked(m config.Machine) {
 	v := s.checkVerdict(m)
 	said := v.why
-	if v.stale {
-		said = "stale"
-	}
 	if unknown := slices.DeleteFunc(slices.Clone(v.pools), func(l string) bool {
 		return slices.ContainsFunc(s.Cfg.Pools, func(p config.Pool) bool { return p.Label == l })
 	}); len(unknown) > 0 {
@@ -130,10 +138,15 @@ type checkVerdict struct {
 	// none.
 	pools []string
 	// why says why the machine does not take every pool, or "" when it does.
+	// It changes only when the cause does, so it can be logged on a change.
 	why string
 	// failed: the check was read and counts as failed, which may end jobs.
 	// Without a reading the machine only takes nothing new.
-	failed, stale bool
+	failed bool
+	// age is a stale result's, which status shows beside limit.
+	age, limit time.Duration
+	// reason is the check's own, on a result that narrows.
+	reason string
 }
 
 func (s *Service) checkVerdict(m config.Machine) checkVerdict {
@@ -161,8 +174,8 @@ func (s *Service) checkVerdict(m config.Machine) checkVerdict {
 		age += s.now().Sub(r.At).Truncate(time.Second)
 	}
 	if limit := time.Duration(m.CheckMaxAgeSeconds) * time.Second; age > limit {
-		v := none(fmt.Sprintf("check failed: its result is %s old, over the %s maximum", age, limit), true)
-		v.stale = true
+		v := none(fmt.Sprintf("check failed: its result is over the %s maximum age", limit), true)
+		v.age, v.limit = age, limit
 		return v
 	}
 	reason := ""
@@ -175,9 +188,20 @@ func (s *Service) checkVerdict(m config.Machine) checkVerdict {
 	case r.Pools != nil && len(r.Pools) == 0:
 		return none("check takes no pool"+reason, false)
 	case r.Pools != nil:
-		return checkVerdict{pools: r.Pools, why: "check takes only " + strings.Join(r.Pools, ", ") + reason}
+		return checkVerdict{pools: r.Pools, why: "check takes only " + strings.Join(r.Pools, ", ") + reason, reason: reason}
 	}
 	return checkVerdict{}
+}
+
+// CheckStatus words for runner-up status what place p's check keeps from it:
+// resting when the check leaves it no pool, and narrowed beside the pools it
+// still takes, which status names itself.
+func (s *Service) CheckStatus(p config.Place) (resting, narrowed string) {
+	v := s.checkVerdict(s.Cfg.Machine(p.Machine))
+	if v.age > 0 {
+		return fmt.Sprintf("check failed: its result is %s old, over the %s maximum", v.age, v.limit), "check"
+	}
+	return v.why, "check" + v.reason
 }
 
 // CheckedPools are the pools place p takes under its machine's check, and why
@@ -194,28 +218,21 @@ func (s *Service) CheckedPools(p config.Place) (pools []string, why string) {
 	return pools, v.why
 }
 
-// checkStop is a runner to end because its machine's check fails, through set,
-// its scale set's client, which the stopper lets go of with done.
-type checkStop struct {
-	place string
-	run   PlaceRun
-	why   string
-	set   SetClient
-	done  func()
-}
-
 // endCheckFailed ends the runner of every place whose machine opted in
-// (stopWhenCheckFails) and whose check was read as failed, job or no job. The
-// runner's registration goes first, as in giveUp; GitHub refuses to remove one
-// that is running a job, and the owner's choice ends that job all the same.
-// GitHub is then asked to remove it again once its place is stopped
-// (removeUnused). Without an answer from GitHub the runner keeps its place
-// until the next pass. A borrow is the owner's own command and is left alone.
-// It is called with pass held, and calls out with mu let go.
+// (stopWhenCheckFails) and whose check was read as failed, job or no job,
+// through giveUp: the owner's choice ends a job GitHub will not let the
+// runner be removed from, and GitHub is asked to remove that runner again
+// once its place is stopped (removeUnused). A borrow is the owner's own
+// command and is left alone. It is called with pass held, and calls out with
+// mu let go.
 func (s *Service) endCheckFailed(ctx context.Context) {
 	s.mu.Lock()
-	var stops []checkStop
+	var stops []idleRunner
 	for _, p := range s.placesLocked() {
+		// A moved place's runner is still where the place was.
+		if d, ok := s.departed[p.ID]; ok {
+			p = d
+		}
 		m := s.Cfg.Machine(p.Machine)
 		if !m.StopWhenCheckFails {
 			continue
@@ -228,56 +245,30 @@ func (s *Service) endCheckFailed(ctx context.Context) {
 			continue
 		}
 		run, ok := readPlaceRun(s.Cfg, p.ID)
-		if !ok || run.BorrowID != "" || !run.StopWhenCheckFails || s.checkStopped[run.RunnerName] {
+		if !ok || run.BorrowID != "" || !run.StopWhenCheckFails || s.stopping[run.RunnerName] {
 			continue
 		}
-		stop := checkStop{place: p.ID, run: run, why: v.why, done: func() {}}
+		stop := idleRunner{place: p.ID, run: run, why: "the machine's " + v.why, stopBusy: true, done: func() {}}
 		if run.RunnerID > 0 {
 			stop.set, stop.done = s.setLocked(run.Target, run.Pool)
 		}
 		stops = append(stops, stop)
 	}
 	s.mu.Unlock()
-	for _, stop := range stops {
-		s.stopForCheck(ctx, stop)
-		stop.done()
-	}
-}
-
-func (s *Service) stopForCheck(ctx context.Context, c checkStop) {
-	log := s.Log.With("place", c.place, "runner", c.run.RunnerName, "why", c.why)
-	removed, running := false, false
-	if c.run.RunnerID > 0 {
-		if c.set == nil {
-			return
-		}
-		err := c.set.RemoveRunner(ctx, int64(c.run.RunnerID))
-		switch {
-		case errors.Is(err, scaleset.JobStillRunningError):
-			running = true
-		case err != nil && !runnerGone(err):
-			log.Warn("the machine's check fails, but the runner could not be removed from its scale set; trying again", "err", err)
-			return
-		default:
-			removed = true
-		}
-	}
-	if running {
-		log.Warn("the machine's check fails; stopping the running job", "repo", c.run.Repo, "job", cmp.Or(c.run.RanJob, c.run.JobName))
-	} else {
-		log.Warn("the machine's check fails; removed the runner from its scale set, stopping it")
-	}
-	if err := s.launcher.Stop(c.place); err != nil {
-		log.Warn("stop failed", "err", err)
-		return
-	}
+	answers := s.giveUp(ctx, stops)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.checkStopped[c.run.RunnerName] = true
-	s.givenUp[c.run.RunnerName] = removed
-	if running {
-		c.run.CheckStopped = true
-		s.unused[unusedKey(c.run)] = c.run
-		s.saveLocked()
+	for i, stop := range stops {
+		a := answers[i]
+		if !a.answered {
+			continue
+		}
+		s.stopping[stop.run.RunnerName] = true
+		s.givenUp[stop.run.RunnerName] = a.removed
+		if !a.removed {
+			stop.run.CheckStopped = true
+			s.unused[unusedKey(stop.run)] = stop.run
+			s.saveLocked()
+		}
 	}
 }

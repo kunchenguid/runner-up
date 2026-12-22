@@ -7,8 +7,16 @@ import (
 	"syscall"
 )
 
-// killWholeGroup has cmd's cancellation kill everything it started.
-func killWholeGroup(cmd *exec.Cmd) {
+// killWholeGroup makes cmd lead its own process group, which is killed when
+// cmd's context ends. The returned kill ends whatever cmd left running: a
+// timer's own cleanup does not reach another group.
+func killWholeGroup(cmd *exec.Cmd) (kill func()) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	kill = func() {
+		if cmd.Process != nil {
+			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+	}
+	cmd.Cancel = func() error { kill(); return nil }
+	return kill
 }

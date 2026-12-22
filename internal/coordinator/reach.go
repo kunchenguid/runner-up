@@ -13,7 +13,8 @@ import (
 
 // A machine whose agent cannot be reached rests. Its place runner records it
 // when ssh to the machine fails, which ssh says by exiting 255: the
-// connection was refused, timed out or dropped. While a machine rests its
+// connection was refused, timed out or dropped. A reading of the machine's
+// check that gets no answer records it too (refreshCheck). While a machine rests its
 // free places take no job, so no job is acquired and no runner registered for
 // them, and the job the runner was started for, waiting again, goes to
 // another place. Every reachAskEvery the coordinator asks the machine's agent

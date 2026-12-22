@@ -71,7 +71,7 @@ func readCheck(path string, now time.Time) (Check, error) {
 	age := now.Sub(r.At)
 	// A clock set back would otherwise keep an old result fresh.
 	if age < -time.Minute {
-		return Check{Recorded: true, Reason: "the result is dated in the future"}, nil
+		return Check{}, errors.New("the check result is dated in the future")
 	}
 	return Check{Recorded: true, AgeSeconds: max(int(age/time.Second), 0), Pass: r.Pass, Pools: r.Pools, Reason: r.Reason}, nil
 }
@@ -146,17 +146,18 @@ func runCheck(ctx context.Context, timeout time.Duration, argv []string) CheckRe
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	// A hung tool the check started must neither outlive it nor hold its
 	// output open.
-	killWholeGroup(cmd)
+	killGroup := killWholeGroup(cmd)
 	cmd.WaitDelay = 2 * time.Second
 	err := cmd.Run()
+	killGroup()
 	for _, line := range strings.Split(stdout.String(), "\n") {
-		line = plainLine(line)
+		line = printable(line)
 		if names, ok := strings.CutPrefix(line, "pools:"); ok {
 			r.Pools = append([]string{}, strings.FieldsFunc(names, func(c rune) bool { return c == ',' || c == ' ' })...)
 			slices.Sort(r.Pools)
 			r.Pools = slices.Compact(r.Pools)
 		} else if r.Reason == "" {
-			r.Reason = line
+			r.Reason = plainLine(line)
 		}
 	}
 	switch {
@@ -174,15 +175,19 @@ func runCheck(ctx context.Context, timeout time.Duration, argv []string) CheckRe
 	return r
 }
 
-// plainLine is s as one line a terminal can show, at most checkReasonMax
-// characters.
-func plainLine(s string) string {
-	s = strings.TrimSpace(strings.Map(func(c rune) rune {
+// printable is s as one line a terminal can show.
+func printable(s string) string {
+	return strings.TrimSpace(strings.Map(func(c rune) rune {
 		if unicode.IsPrint(c) {
 			return c
 		}
 		return ' '
 	}, s))
+}
+
+// plainLine is printable s, at most checkReasonMax characters.
+func plainLine(s string) string {
+	s = printable(s)
 	if r := []rune(s); len(r) > checkReasonMax {
 		return string(r[:checkReasonMax])
 	}

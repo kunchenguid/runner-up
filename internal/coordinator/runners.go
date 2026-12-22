@@ -1,6 +1,7 @@
 package coordinator
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -20,8 +21,9 @@ import (
 // runners is what the coordinator owes the runners it started and their
 // places, beyond what each place's lock and place.json say.
 type runners struct {
-	// unused are runners that ended before a job reached them, by unusedKey:
-	// each is still registered with its scale set until Tidy removes it.
+	// unused are runners that ended before a job reached them, and runners a
+	// failed check stopped mid job (CheckStopped), by unusedKey: each is
+	// still registered with its scale set until Tidy removes it.
 	unused map[string]PlaceRun
 	// givenUp are the runners the coordinator gave up on that GitHub has
 	// answered for, by name (giveUp): true once GitHub removed the runner and
@@ -36,11 +38,9 @@ type runners struct {
 	// name (finished.go).
 	finished map[string]time.Time
 	// stopping are the runners whose place the coordinator stopped because
-	// they outlived their finished job, by name (finished.go).
+	// they outlived their finished job (finished.go) or their machine's check
+	// failed (check.go), by name.
 	stopping map[string]bool
-	// checkStopped are the runners stopped because their machine's check
-	// failed, by name, until their place is retired (check.go).
-	checkStopped map[string]bool
 	// wasted is when each place was last logged free beside a job that fits
 	// it (noteWasteLocked).
 	wasted map[string]time.Time
@@ -61,7 +61,6 @@ func newRunners() runners {
 		failedStarts: map[string]PlaceRest{},
 		finished:     map[string]time.Time{},
 		stopping:     map[string]bool{},
-		checkStopped: map[string]bool{},
 		wasted:       map[string]time.Time{},
 		departed:     map[string]config.Place{},
 		held:         map[string]string{},
@@ -184,7 +183,8 @@ func runnerGone(err error) bool {
 	return errors.Is(err, scaleset.RunnerNotFoundError) || errors.Is(err, scaleset.NotFoundError)
 }
 
-// idleRunner is a place's waiting runner to give up on, and why. spare names
+// idleRunner is a place's runner to give up on, and why: one waiting for its
+// job, unless stopBusy. spare names
 // the scale set whose spare runner it is, if it is one. set is its scale
 // set's client, nil when its session is closed, which giveUp lets go of with
 // done.
@@ -195,6 +195,9 @@ type idleRunner struct {
 	spare *setName
 	set   SetClient
 	done  func()
+	// stopBusy stops the runner even when GitHub says it is running a job
+	// (endCheckFailed).
+	stopBusy bool
 }
 
 // giveUpAnswer is what came of giving up on an idle runner: whether GitHub
@@ -297,7 +300,7 @@ func sortedSets(sets map[setName]bool) []setName {
 // stopped first would leave that job to fail when GitHub stops hearing from
 // it. So the runner's registration goes first, and its place is stopped only
 // once GitHub has accepted that. A runner GitHub will not remove because it
-// is running a job keeps running it. A runner whose removal GitHub did not
+// is running a job keeps running it, unless stopBusy. A runner whose removal GitHub did not
 // answer, or whose scale set has no live session, keeps its place, to be
 // asked about again at a later tick.
 func (s *Service) giveUp(ctx context.Context, idle []idleRunner) []giveUpAnswer {
@@ -310,27 +313,34 @@ func (s *Service) giveUp(ctx context.Context, idle []idleRunner) []giveUpAnswer 
 }
 
 func (s *Service) giveUpOne(ctx context.Context, r idleRunner) giveUpAnswer {
+	running := false
 	if r.run.RunnerID > 0 {
 		if r.set == nil {
 			return giveUpAnswer{}
 		}
 		err := r.set.RemoveRunner(ctx, int64(r.run.RunnerID))
-		if errors.Is(err, scaleset.JobStillRunningError) {
+		running = errors.Is(err, scaleset.JobStillRunningError)
+		if running && !r.stopBusy {
 			s.Log.Info(r.why+", but GitHub says it is running a job; keeping it", "place", r.place, "runner", r.run.RunnerName)
 			return giveUpAnswer{answered: true}
 		}
-		if err != nil && !runnerGone(err) {
+		if err != nil && !running && !runnerGone(err) {
 			s.Log.Warn(r.why+"; could not remove it from its scale set, so it keeps its place until GitHub answers",
 				"place", r.place, "runner", r.run.RunnerName, "err", err)
 			return giveUpAnswer{}
 		}
 	}
-	s.Log.Info(r.why+"; removed it from its scale set, stopping it", "place", r.place, "runner", r.run.RunnerName)
+	if running {
+		s.Log.Warn(r.why+"; stopping the running job", "place", r.place, "runner", r.run.RunnerName,
+			"repo", r.run.Repo, "job", cmp.Or(r.run.RanJob, r.run.JobName))
+	} else {
+		s.Log.Info(r.why+"; removed it from its scale set, stopping it", "place", r.place, "runner", r.run.RunnerName)
+	}
 	if err := s.launcher.Stop(r.place); err != nil {
 		s.Log.Warn("stop failed", "place", r.place, "err", err)
 		return giveUpAnswer{}
 	}
-	return giveUpAnswer{answered: true, removed: true}
+	return giveUpAnswer{answered: true, removed: !running}
 }
 
 // recordGiveUpsLocked keeps what GitHub answered for each runner given up
@@ -381,9 +391,10 @@ func (s *Service) retireLocked(p config.Place) {
 	s.noteStartLocked(p, run)
 	removed := s.givenUp[run.RunnerName]
 	delete(s.givenUp, run.RunnerName)
-	delete(s.checkStopped, run.RunnerName)
+	delete(s.stopping, run.RunnerName)
 	if !run.Started {
-		if run.RunnerID > 0 && !removed {
+		// A runner a failed check stopped is kept already, marked as such.
+		if _, kept := s.unused[unusedKey(run)]; !kept && run.RunnerID > 0 && !removed {
 			s.unused[unusedKey(run)] = run
 		}
 		for k, a := range s.acquired {

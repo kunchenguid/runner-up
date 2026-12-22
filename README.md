@@ -532,7 +532,8 @@ machine rests. Its places
 take no job, so the coordinator acquires no job and registers no runner for
 them, and the job the runner was started for goes to another place, in line
 from where it was. Once a minute the coordinator asks the machine's agent its
-version, which costs no call to GitHub. Once it answers, the machine's places
+version, which costs no call to GitHub. A machine whose [check](#machine-check)
+cannot be read because it does not answer rests the same way. Once it answers, the machine's places
 take jobs again. A machine still resting when the coordinator restarts is
 asked at once. `runner-up status` shows a resting machine's places as resting.
 
@@ -846,6 +847,13 @@ Mac, a launchd agent in `~/Library/LaunchAgents/dev.runner-up.check.plist`:
 </plist>
 ```
 
+Load it with `launchctl bootstrap "gui/$(id -u)"
+~/Library/LaunchAgents/dev.runner-up.check.plist`. A LaunchAgent runs only while
+its user has a login session. On a Mac you reach only over SSH, put the same
+file in `/Library/LaunchDaemons`, add `<key>UserName</key><string>ci</string>`,
+and load it with `sudo launchctl bootstrap system
+/Library/LaunchDaemons/dev.runner-up.check.plist`.
+
 On Linux, a systemd timer (`systemctl --user enable --now
 runner-up-check.timer`, with lingering on so it runs while nobody is signed
 in):
@@ -886,11 +894,12 @@ the timer's intervals.
   machine taking jobs. A machine that just woke from sleep rests until its
   timer runs again.
 - **A narrower list** keeps the machine's other pools. Status shows, for
-  example, `free, takes only mac-build (the simulator service does not
+  example, `free, takes only mac-build (check: the simulator service does not
   answer)`.
 - **A reading that fails**, such as from an agent older than this setting,
   keeps the machine's places waiting until one succeeds, and the failure is
-  logged.
+  logged. So does a result dated in the future, as after a clock is set back.
+  A machine that does not answer [rests](#when-a-machine-is-down).
 
 A check holds only new starts, unless the machine also sets
 `"stopWhenCheckFails": true`. Then the coordinator reads a busy machine's check

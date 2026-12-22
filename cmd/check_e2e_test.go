@@ -4,9 +4,11 @@ package cmd
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -60,6 +62,27 @@ func TestCheckAgentKeepsTheLatestResult(t *testing.T) {
 		got.Reason != "simulators are not answering" || got.AgeSeconds > 60 {
 		t.Fatalf("a passing, narrowing check was kept as %+v", got)
 	}
+	// A narrower list keeps every pool it names, however long its line.
+	var names []string
+	for i := range 40 {
+		names = append(names, fmt.Sprintf("mac-pool-%02d", i))
+	}
+	e.recordCheck("machine", `echo "pools: `+strings.Join(names, ", ")+`"`)
+	if got := e.readCheck("machine"); !slices.Equal(got.Pools, names) {
+		t.Fatalf("a long list was kept as %v", got.Pools)
+	}
+	// A tool the check gave up on does not outlive it.
+	left := filepath.Join(e.dir, "left-running")
+	e.recordCheck("machine", `sleep 600 >/dev/null 2>&1 & echo $! > '`+left+`'`)
+	data, err := os.ReadFile(left)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.eventually("the tool the check left running ends", func() bool { return !alive(pid) })
 	e.recordCheck("machine", `echo "the lid is open" >&2; exit 3`)
 	if got := e.readCheck("machine"); !got.Recorded || got.Pass || got.Pools != nil || got.Reason != "the lid is open" {
 		t.Fatalf("a failing check was kept as %+v", got)
@@ -108,6 +131,14 @@ func TestStaleOrFailedCheckRestsTheMachine(t *testing.T) {
 	}
 	rests("check failed: its result is 1h0m")
 
+	// A clock set back leaves a result dated ahead: a reading that fails, not
+	// a failed check.
+	kept.At = kept.At.Add(2 * time.Hour)
+	if err := config.WriteJSON(path, kept); err != nil {
+		t.Fatal(err)
+	}
+	rests("check unread: exit status 1 the check result is dated in the future")
+
 	e.recordCheck("machine", `echo "on mains power"`)
 	e.eventually("the waiting job starts on a fresh passing result", func() bool { pid, _ := e.container(); return pid > 0 })
 	pid, _ := e.container()
@@ -137,7 +168,7 @@ func TestCheckNarrowsThePoolsAMachineTakes(t *testing.T) {
 	pid, _ := e.container()
 	e.startJob(pid)
 	e.endJob(pid)
-	want := "free, takes only ru-linux (check takes only ru-linux: simulators are not answering)"
+	want := "free, takes only ru-linux (check: simulators are not answering)"
 	e.eventually("status names the pools the place takes", func() bool { return strings.Contains(e.status(), want) })
 	e.passes(2)
 	if seen := e.actions.read(); !slices.Equal(seen.acquired, []int64{linux.RunnerRequestID}) {
@@ -248,6 +279,31 @@ func TestStopWhenCheckFailsRemovesAWaitingRunnerFirst(t *testing.T) {
 	if len(seen.removed) != 1 || len(seen.up) == 0 || !seen.up[0] {
 		t.Fatalf("the runner was not removed while it still ran: removed=%v up=%v", seen.removed, seen.up)
 	}
+}
+
+// Intent (VISION.md: "A machine that cannot be reached rests"): a checked
+// machine that stops answering rests like any unreachable one, so no later
+// pass waits on it, and status says so rather than repeat an old check.
+func TestCheckedMachineThatDoesNotAnswerRests(t *testing.T) {
+	e := newE2E(t)
+	// ssh exits 255 when it cannot reach a machine.
+	down := filepath.Join(e.dir, "down")
+	agentPath := filepath.Join(e.dir, "bin", "flaky-agent")
+	script := "#!/bin/sh\n[ -e '" + down + "' ] && exit 255\nexec '" + runnerUp(t) + "' \"$@\"\n"
+	if err := os.WriteFile(agentPath, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e.cfg.Machines[0].Agent, e.cfg.Machines[0].CheckMaxAgeSeconds = agentPath, 600
+	e.save()
+	e.recordCheck("machine", `echo "the lid is open"; exit 1`)
+	e.serve()
+	e.eventually("the check is read", func() bool { return strings.Contains(e.status(), "resting (check failed: the lid is open)") })
+	if err := os.WriteFile(down, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.eventually("status says the machine does not answer", func() bool {
+		return strings.Contains(e.status(), "resting (agent unreachable since ")
+	})
 }
 
 // Intent (the machine check's owner: "a pool's repository list holds"; the

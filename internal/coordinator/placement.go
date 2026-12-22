@@ -27,11 +27,13 @@ func (s *Service) Place(ctx context.Context) {
 	s.refreshLabels(ctx)
 	s.refreshRunWorkflows(ctx)
 	s.forgetClosedRuns(ctx)
+	// First, so a machine that does not answer rests before it is waited on
+	// again for its other readings.
+	s.refreshCheck(ctx)
+	s.endCheckFailed(ctx)
 	s.refreshVMs(ctx)
 	s.refreshMemory(ctx)
 	s.refreshDisk(ctx)
-	s.refreshCheck(ctx)
-	s.endCheckFailed(ctx)
 	s.refreshOutage(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
