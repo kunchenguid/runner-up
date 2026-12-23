@@ -651,7 +651,7 @@ Besides what `init` and `machine add` write, you can set:
 | `startTimeoutSeconds` | 600 | how long a runner may wait for its job. Then the coordinator removes the runner from its scale set and stops it; a runner GitHub says is running a job keeps it |
 | `bootTimeoutSeconds` | 300 | how long a KVM, tart or Hyper-V place may take to boot |
 | `guestCheckSeconds` | 30 | how often a tart place checks its clone has not restarted |
-| `maxJobSeconds` | 21600 | the longest a job may run |
+| `maxJobSeconds` | 21600 | the longest a job may run. The place runner stops a job that runs longer, and the coordinator logs `job stopped at the configured time limit` with the job and, when known, its workflow run ID |
 | `logKeepDays` | 30 | how long place logs are kept |
 | `release` | none | the runner-up the coordinator and its machines run: see [Updating runner-up](#updating-runner-up) |
 

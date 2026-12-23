@@ -277,6 +277,7 @@ func (s *Service) Handle(target, pool string, msg *scaleset.RunnerScaleSetMessag
 		keys := keysOf(target, pool, m.JobMessageBase)
 		s.handBackLocked(target, pool, m.RunnerName, keys)
 		s.drainStartedLocked(target, pool, m)
+		s.noteWorkflowRunLocked(target, pool, m)
 		// An assigned job carries no queue time: it is in line from when the
 		// coordinator first saw it, or else from its assignment.
 		queued := m.QueueTime
@@ -376,5 +377,27 @@ func pruneLogs(dir string, cutoff time.Time) {
 		if err == nil && info.ModTime().Before(cutoff) {
 			os.RemoveAll(filepath.Join(dir, e.Name()))
 		}
+	}
+}
+
+// GitHub can give a runner a different job from the one it was launched for.
+// Keep the actual workflow run with the place so a restart cannot lose it.
+func (s *Service) noteWorkflowRunLocked(target, pool string, m *scaleset.JobStarted) {
+	if m.RunnerName == "" || m.WorkflowRunID <= 0 {
+		return
+	}
+	for _, p := range s.placesLocked() {
+		run, ok := readPlaceRun(s.Cfg, p.ID)
+		if !ok || run.Target != target || run.Pool != pool || run.RunnerName != m.RunnerName {
+			continue
+		}
+		if err := updatePlaceRun(s.Cfg, p.ID, func(current *PlaceRun) {
+			if current.RunnerName == m.RunnerName {
+				current.WorkflowRunID = m.WorkflowRunID
+			}
+		}); err != nil {
+			s.Log.Warn("could not record the workflow run", "runner", m.RunnerName, "err", err)
+		}
+		return
 	}
 }

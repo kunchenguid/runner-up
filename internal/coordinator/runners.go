@@ -396,6 +396,13 @@ func (s *Service) retireLocked(p config.Place) {
 	if run.Unreachable && slices.ContainsFunc(s.Cfg.Machines, func(m config.Machine) bool { return m.Name == p.Machine }) {
 		s.restLocked(p.Machine)
 	}
+	if run.LimitSeconds > 0 && run.Started {
+		log := s.Log.With("place", p.ID, "runner", run.RunnerName, "job", cmp.Or(run.RanJob, run.JobName))
+		if run.WorkflowRunID > 0 {
+			log = log.With("run", run.WorkflowRunID)
+		}
+		log.Warn("job stopped at the configured time limit", "maxJobSeconds", run.LimitSeconds)
+	}
 	s.noteStartLocked(p, run)
 	removed := s.givenUp[run.RunnerName]
 	delete(s.givenUp, run.RunnerName)
