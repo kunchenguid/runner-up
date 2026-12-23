@@ -257,3 +257,46 @@ func TestDiskFloorCoordinatorLiveReadFailure(t *testing.T) {
 		})
 	}
 }
+
+// Intent (README, "Free-disk floor", diskMB): on a machine with no floor, a
+// pool's free-disk need alone has the coordinator read the agent's real disk
+// and hold the pool's job at GitHub, acquiring and registering nothing, while
+// the reading is under the need, and status says so; a smaller need lets it
+// start.
+func TestPoolDiskCoordinatorLive(t *testing.T) {
+	e := newE2E(t)
+	e.env = append(e.env, "TART_HOME="+filepath.Join(e.dir, "tart"))
+	e.cfg.Pools[0].DiskMB = 1 << 50
+	e.save()
+	e.actions.send(scaleset.JobAvailable{JobMessageBase: jobMessage(verifyJob(t), scaleset.MessageTypeJobAvailable)})
+	e.serve()
+	e.eventually("the coordinator saves a real disk reading and the waiting job", func() bool {
+		return !e.saved().Disk["box"].At.IsZero() && len(e.waiting()) == 1
+	})
+	e.passes(2)
+	seen := e.actions.read()
+	if len(seen.acquired) != 0 || len(seen.jits) != 0 || e.busy() {
+		t.Fatal("a job was acquired, registered, or locked with less free disk than its pool needs")
+	}
+	out := e.status()
+	if !strings.Contains(out, "under 1125899906842624 MB for this job)") {
+		t.Fatalf("status omitted the pool's disk need: %s", out)
+	}
+	t.Logf("Under the pool's need: acquired=%d registered=%d lockHeld=%v\n$ runner-up status\n%s", len(seen.acquired), len(seen.jits), e.busy(), out)
+
+	e.cfg.Pools[0].DiskMB = 1
+	e.save()
+	e.eventually("the job starts once its pool needs less", func() bool { pid, _ := e.container(); return pid > 0 })
+	pid, _ := e.container()
+	run, ok := e.placeRun()
+	if !ok || run.DiskMB != 1 {
+		t.Fatalf("the place's record holds %+v, want the pool's need of 1 MB", run)
+	}
+	e.startJob(pid)
+	e.endJob(pid)
+	e.eventually("the job finishes", func() bool { return !e.busy() })
+	if code := e.stop(); code != 0 {
+		t.Fatalf("coordinator exit=%d\n%s", code, e.logs())
+	}
+	t.Log(e.logs())
+}

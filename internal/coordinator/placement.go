@@ -89,7 +89,7 @@ func (s *Service) assignLocked(ctx context.Context, v *snapshot, a plan.Assignme
 		return false
 	}
 	// A place given in the same plan as another may have to wait for it now.
-	if busy, _ := v.busy(p, true); busy {
+	if busy, _ := v.busy(p, true, a.Job.DiskMB); busy {
 		return false
 	}
 	busyLock, err := lock.Busy(filepath.Join(s.Cfg.PlaceDir(p.ID), "busy.lock"))
@@ -189,7 +189,7 @@ func (s *Service) start(ctx context.Context, cfg *config.Config, set SetClient, 
 	}
 	os.Remove(filepath.Join(cfg.PlaceDir(p.ID), "usage.json"))
 	run := PlaceRun{RunnerName: name, RunnerID: runnerID, Target: j.Target, Pool: j.Pool, Repo: j.Repo,
-		RequestID: j.RequestID, JobName: j.Name, LaunchedAt: at, Reservation: share(p),
+		RequestID: j.RequestID, JobName: j.Name, LaunchedAt: at, Reservation: share(p), DiskMB: cfg.PoolDiskMB(j.Pool),
 		StopWhenCheckFails: cfg.Machine(p.Machine).StopWhenCheckFails}
 	if err := writePlaceRun(cfg, p.ID, run); err != nil {
 		return name, err

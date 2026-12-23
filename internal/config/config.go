@@ -153,6 +153,12 @@ type Pool struct {
 	// Leave both out to keep the place's size, for existing setups.
 	Cores    int `json:"cores,omitempty"`
 	MemoryMB int `json:"memoryMB,omitempty"`
+	// DiskMB, when set, is the free disk each job of the pool needs: a job
+	// starts only while its machine's agent reads as free at least the
+	// machine's free-disk floor, what its running jobs' pools need and this,
+	// added together. A running job holds it until it ends, whatever it has
+	// written meanwhile. Zero needs nothing beyond the floor.
+	DiskMB int `json:"diskMB,omitempty"`
 	// Repos, when set, are the only repositories the pool serves, each one of
 	// github.repos: no other repository, and no organization, gets a scale
 	// set for it (Config.Serves).
@@ -192,9 +198,10 @@ type Machine struct {
 	MinAvailableMemoryMB int `json:"minAvailableMemoryMB,omitempty"`
 	// MinFreeDiskMB, when set, is a floor on the machine's live free disk: a
 	// place starts only while its machine's agent reads at least this much
-	// free on every volume it checks (agent.Disk). Places already running
-	// keep running and writing; the floor holds only new starts. Zero reads
-	// nothing.
+	// free on every volume it checks (agent.Disk), beside the free disk its
+	// running jobs' pools and the new job's pool need (Pool.DiskMB). Places
+	// already running keep running and writing; the floor holds only new
+	// starts. Zero keeps no floor.
 	MinFreeDiskMB int `json:"minFreeDiskMB,omitempty"`
 	// CheckMaxAgeSeconds, when set, has the coordinator read the result of
 	// the machine's own check (agent record-check) and hold its places back
@@ -475,6 +482,9 @@ func (c *Config) Validate() error {
 		if p.Cores < 0 || p.MemoryMB < 0 || (p.Cores == 0) != (p.MemoryMB == 0) {
 			return fmt.Errorf("pool %q: set positive cores and memoryMB together, or leave both out", p.Label)
 		}
+		if p.DiskMB < 0 {
+			return fmt.Errorf("pool %q: diskMB must not be negative", p.Label)
+		}
 		if p.Repos != nil && len(p.Repos) == 0 {
 			return fmt.Errorf("pool %q: repos lists no repository; name some, or leave it out", p.Label)
 		}
@@ -584,6 +594,9 @@ func (c *Config) Validate() error {
 				return fmt.Errorf("place %q: it needs cores and memoryMB", p.ID)
 			}
 			for _, label := range p.Pools {
+				if c.PoolDiskMB(label) > 0 && m.Windows() {
+					return fmt.Errorf("place %q, pool %q: the pool's diskMB is read only on Linux and macOS machines", p.ID, label)
+				}
 				sized := c.SizePlace(p, label)
 				if b.Cores > 0 && sized.Cores > b.Cores {
 					return fmt.Errorf("place %q, pool %q: its %d cores never fit its machine's %d, less the owner's room", p.ID, label, sized.Cores, b.Cores)
@@ -793,6 +806,31 @@ func (c *Config) PoolSize(label string) Share {
 		}
 	}
 	return Share{}
+}
+
+// PoolDiskMB is the free disk every job in label needs, or zero.
+func (c *Config) PoolDiskMB(label string) int {
+	for _, p := range c.Pools {
+		if p.Label == label {
+			return p.DiskMB
+		}
+	}
+	return 0
+}
+
+// CountsDisk says whether machine m's free disk holds its places back: it
+// keeps a free-disk floor, or one of its places serves a pool that needs
+// free disk.
+func (c *Config) CountsDisk(m Machine) bool {
+	if m.MinFreeDiskMB > 0 {
+		return true
+	}
+	for _, p := range m.Places {
+		if slices.ContainsFunc(p.Pools, func(l string) bool { return c.PoolDiskMB(l) > 0 }) {
+			return true
+		}
+	}
+	return false
 }
 
 // SizePlace keeps the place's identity and provider but applies the job kind's

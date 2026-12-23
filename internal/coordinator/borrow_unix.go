@@ -285,7 +285,8 @@ func (s *Service) assignBorrowLocked(p config.Place, j plan.Job, busy *os.File) 
 	if err := os.Rename(filepath.Join(dir, "request.json"), filepath.Join(dir, "granted.json")); err != nil {
 		return false
 	}
-	run := PlaceRun{BorrowID: j.BorrowID, Pool: j.Pool, JobName: j.Name, Started: true, LaunchedAt: s.now(), Reservation: share(p)}
+	run := PlaceRun{BorrowID: j.BorrowID, Pool: j.Pool, JobName: j.Name, Started: true, LaunchedAt: s.now(), Reservation: share(p),
+		DiskMB: s.Cfg.PoolDiskMB(j.Pool)}
 	err := writePlaceRun(s.Cfg, p.ID, run)
 	if err == nil {
 		err = l.LaunchBorrow(p, busy, j.BorrowID)

@@ -79,8 +79,9 @@ func (v *snapshot) views() []plan.PlaceView {
 	places := s.Cfg.Places()
 	out := make([]plan.PlaceView, 0, len(places))
 	for _, p := range places {
-		// Resource fit depends on the job, not the place's fallback size.
-		busy, _ := v.busy(p, false)
+		// Resource and disk fit depend on the job, not the place's fallback
+		// size: the planner reads them from headroom.
+		busy, _ := v.busy(p, false, 0)
 		if !busy && (s.placeRestsLocked(p.ID, now) || s.restingLocked(p.Machine) || s.held[p.ID] != "") {
 			busy = true
 		}
@@ -97,12 +98,14 @@ func (v *snapshot) views() []plan.PlaceView {
 }
 
 // headroom is what each counted machine's jobs may still reserve, and on a
-// machine with a free-memory floor, no more than its free memory allows.
+// machine with a free-memory floor, no more than its free memory allows. On
+// a machine whose free disk counts, it is also the free disk its new jobs
+// may still need (diskfloor.go).
 func (v *snapshot) headroom() map[string]plan.Headroom {
 	out := map[string]plan.Headroom{}
 	for _, m := range v.s.Cfg.Machines {
-		floor := m.MinAvailableMemoryMB > 0
-		if m.Cores == 0 && m.MemoryMB == 0 && !floor {
+		floor, disk := m.MinAvailableMemoryMB > 0, v.s.Cfg.CountsDisk(m)
+		if m.Cores == 0 && m.MemoryMB == 0 && !floor && !disk {
 			continue
 		}
 		b, used := m.Budget(), v.inUse(m.Name, "")
@@ -118,6 +121,9 @@ func (v *snapshot) headroom() map[string]plan.Headroom {
 				h.MemoryMB = left
 			}
 			h.Memory = true
+		}
+		if disk {
+			h.Disk, h.DiskMB = true, v.diskFloor(m, "").left(m.MinFreeDiskMB)
 		}
 		out[m.Name] = h
 	}
@@ -178,17 +184,23 @@ func (s *Service) Reservation(p config.Place) config.Share {
 	return s.snapshotLocked().reservation(p)
 }
 
-// PlaceBusy reads one place, sized for the pool when checking an assignment.
-// Its own lock says whether its runner or borrow supervisor is alive. A
-// place is also busy while its size does not fit beside the other runs, within the
-// machine's budget less the owner's room, or under its free-memory floor
-// (memfloor.go). A tart place is
-// also busy while its Mac runs as many macOS VMs as it may (vmlimit.go), and
-// any place while its machine's free disk is under its floor (diskfloor.go). A
-// lock that cannot be read counts busy, so a broken reader never starts a
-// second job in a place.
+// PlaceBusy reads one place, at the size it is given, as PlaceBusyFor does
+// for a job that needs no free disk beyond its machine's floor.
 func (s *Service) PlaceBusy(p config.Place) (bool, BusyReason) {
-	return s.snapshotLocked().busy(p, true)
+	return s.snapshotLocked().busy(p, true, 0)
+}
+
+// PlaceBusyFor reads one place for a job of pool, sized for the pool. Its own
+// lock says whether its runner or borrow supervisor is alive. A place is also
+// busy while its size does not fit beside the other runs, within the
+// machine's budget less the owner's room, or under its free-memory floor
+// (memfloor.go), or while its machine's free disk does not hold its floor,
+// what its running places need and what the pool needs (diskfloor.go). A
+// tart place is also busy while its Mac runs as many macOS VMs as it may
+// (vmlimit.go). A lock that cannot be read counts busy, so a broken reader
+// never starts a second job in a place.
+func (s *Service) PlaceBusyFor(p config.Place, pool string) (bool, BusyReason) {
+	return s.snapshotLocked().busy(s.Cfg.SizePlace(p, pool), true, s.Cfg.PoolDiskMB(pool))
 }
 
 // BusyReason says why a place is busy: one of the reasons below, or what
@@ -207,7 +219,10 @@ const (
 // Runs says whether a job or a borrow holds the place.
 func (r BusyReason) Runs() bool { return r == BusyJob || r == BusyBorrow }
 
-func (v *snapshot) busy(p config.Place, resources bool) (bool, BusyReason) {
+// busy reads place p for a job whose pool needs diskMB of free disk. Without
+// resources it leaves out what depends on the job's size and disk, which the
+// planner reads from headroom.
+func (v *snapshot) busy(p config.Place, resources bool, diskMB int) (bool, BusyReason) {
 	st := v.place(p.ID)
 	if st.unreadable {
 		return true, BusyUnreadable
@@ -226,8 +241,10 @@ func (v *snapshot) busy(p config.Place, resources bool) (bool, BusyReason) {
 	if why := v.vmLimitFull(p); why != "" {
 		return true, BusyReason(why)
 	}
-	if why := v.underDiskFloor(v.s.Cfg.Machine(p.Machine)); why != "" {
-		return true, BusyReason(why)
+	if resources {
+		if why := v.underDiskFloor(v.s.Cfg.Machine(p.Machine), p.ID, diskMB); why != "" {
+			return true, BusyReason(why)
+		}
 	}
 	return false, ""
 }

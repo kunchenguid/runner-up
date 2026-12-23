@@ -77,7 +77,7 @@ func (v *snapshot) waitWhy(j plan.Job) string {
 // planner reads it (views, busy, plan.Plan).
 func (v *snapshot) placeWhy(p config.Place, j plan.Job, now time.Time) string {
 	s := v.s
-	if busy, why := v.busy(p, false); busy {
+	if busy, why := v.busy(p, false, 0); busy {
 		switch why {
 		case BusyJob:
 			return "runs a job"
@@ -115,6 +115,9 @@ func (v *snapshot) placeWhy(p config.Place, j plan.Job, now time.Time) string {
 		sh = share(p)
 	}
 	if why := v.tight(p, sh); why != "" {
+		return why
+	}
+	if why := v.underDiskFloor(s.Cfg.Machine(p.Machine), p.ID, j.DiskMB); why != "" {
 		return why
 	}
 	return "free, kept for a job ahead in line"

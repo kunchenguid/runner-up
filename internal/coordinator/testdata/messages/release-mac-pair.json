@@ -1,0 +1,52 @@
+{
+  "source": "The two Mac jobs of one publishing release run that filled its Mac's disk, shaped as scale set JobAvailable messages (renamed: repository octo-org/app, pools ru-mac-release-sign and ru-mac-release-build). The jobs keep their real display names, workflow files, event and run ID. GitHub does not say when they were queued; the queue times are placed after the run started and before the disk floor let them start, signing first, as the coordinator placed it first. now is the reading that let both start.",
+  "now": "2026-12-23T17:16:19Z",
+  "messages": [
+    {
+      "repo": "octo-org/app",
+      "label": "ru-mac-release-sign",
+      "message": {
+        "MessageID": 1,
+        "JobAvailableMessages": [
+          {
+            "messageType": "JobAvailable",
+            "runnerRequestId": 25001,
+            "repositoryName": "app",
+            "ownerName": "octo-org",
+            "jobDisplayName": "Automatic alpha · Build, sign and notarize (Mac)",
+            "jobWorkflowRef": "octo-org/app/.github/workflows/release.yml@refs/heads/main",
+            "workflowRunId": 51391182086,
+            "eventName": "workflow_dispatch",
+            "requestLabels": [
+              "ru-mac-release-sign"
+            ],
+            "queueTime": "2026-12-23T17:14:02Z"
+          }
+        ]
+      }
+    },
+    {
+      "repo": "octo-org/app",
+      "label": "ru-mac-release-build",
+      "message": {
+        "MessageID": 1,
+        "JobAvailableMessages": [
+          {
+            "messageType": "JobAvailable",
+            "runnerRequestId": 25002,
+            "repositoryName": "app",
+            "ownerName": "octo-org",
+            "jobDisplayName": "Automatic alpha · Signed installer publication gate / Automatic alpha · Build signed test copies (Mac)",
+            "jobWorkflowRef": "octo-org/app/.github/workflows/mac-installer.yml@refs/heads/main",
+            "workflowRunId": 51391182086,
+            "eventName": "workflow_dispatch",
+            "requestLabels": [
+              "ru-mac-release-build"
+            ],
+            "queueTime": "2026-12-23T17:14:03Z"
+          }
+        ]
+      }
+    }
+  ]
+}

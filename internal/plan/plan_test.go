@@ -61,7 +61,7 @@ func placeLevels(t *testing.T, cfg *config.Config, running map[string]string, re
 			pool, busy := running[p.ID]
 			if busy {
 				sized := cfg.SizePlace(p, pool)
-				h = h.less(config.Share{Cores: sized.Cores, MemoryMB: sized.MemoryMB})
+				h = h.less(config.Share{Cores: sized.Cores, MemoryMB: sized.MemoryMB}, 0)
 			}
 			views = append(views, PlaceView{Place: p, Busy: busy || m.Name == resting})
 		}
