@@ -741,6 +741,9 @@ func TestJobRunsThroughTheAgentAndOutlivesACoordinatorRestart(t *testing.T) {
 	if len(e.registrations()) != 1 {
 		t.Errorf("%d containers ran, want 1", len(e.registrations()))
 	}
+	if strings.Contains(e.logs(), "job stopped at the configured time limit") {
+		t.Error("a normally completed job was reported as stopped at its limit")
+	}
 	e.noSecrets(seen.jits)
 }
 
@@ -1127,4 +1130,31 @@ func TestPlaceRunnerRefusesAPoolItsPlaceDoesNotServe(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(e.dir, "ssh.log")); !os.IsNotExist(err) {
 		t.Errorf("a refused place runner reached the machine: %v", err)
 	}
+}
+
+// Intent (README, "Setup file"): the coordinator reports which job hit
+// maxJobSeconds, even though its place runner exited normally after cleanup.
+func TestCoordinatorReportsJobLimit(t *testing.T) {
+	e := newE2E(t)
+	e.cfg.MaxJobSeconds = 3
+	e.save()
+	job := verifyJob(t)
+	e.actions.send(scaleset.JobAvailable{JobMessageBase: jobMessage(job, scaleset.MessageTypeJobAvailable)})
+	e.serve()
+	e.eventually("a container starts", func() bool { pid, _ := e.container(); return pid > 0 })
+	pid, _ := e.container()
+	run, _ := e.placeRun()
+	// A scale set can give the runner a different job than the one it was launched for.
+	actual := journeysJob(t)
+	actual.WorkflowRunID = 789123
+	e.startJobNamed(pid, actual.JobDisplayName)
+	e.actions.send(scaleset.JobStarted{RunnerID: 1, RunnerName: run.RunnerName, JobMessageBase: jobMessage(actual, scaleset.MessageTypeJobStarted)})
+	e.eventually("the place sees the job", func() bool { r, ok := e.placeRun(); return ok && r.Started })
+	e.eventually("the timed out job retires", func() bool { r, ok := e.placeRun(); return !ok || r.RunnerName != run.RunnerName })
+	for _, line := range e.lines(filepath.Join(e.dir, "coordinator-1.log")) {
+		if strings.Contains(line, "WARN") && strings.Contains(line, "maxJobSeconds=3") && strings.Contains(line, "run=789123") && strings.Contains(line, actual.JobDisplayName) && strings.Contains(line, run.RunnerName) {
+			return
+		}
+	}
+	t.Fatalf("no coordinator warning naming the stopped job, run and limit:\n%s", e.logs())
 }

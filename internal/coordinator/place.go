@@ -56,7 +56,11 @@ type PlaceRun struct {
 	// runner printed it. GitHub may give a scale set's runner another of the
 	// set's jobs than JobName, the one it was started for.
 	RanJob string `json:"ranJob,omitempty"`
-	PID    int    `json:"pid,omitempty"`
+	// WorkflowRunID comes from GitHub's job-started message for this runner.
+	WorkflowRunID int64 `json:"workflowRunId,omitempty"`
+	// LimitSeconds records the launch-time limit only when it caused the stop.
+	LimitSeconds int `json:"limitSeconds,omitempty"`
+	PID          int `json:"pid,omitempty"`
 	// Reservation is frozen at launch, so restarts and setup edits cannot
 	// shrink a running job's claim on the machine.
 	Reservation config.Share `json:"reservation,omitempty"`
@@ -466,7 +470,10 @@ func (r *placeRunner) watch(ctx context.Context, cmd *exec.Cmd, jit string) int 
 			gotJob = true
 			started = nil
 		case <-jobTimer.C:
-			end("the job ran past the limit; stopping it")
+			if !stopped {
+				end("the job ran past the limit; stopping it")
+				r.update(func(run *PlaceRun) { run.LimitSeconds = r.cfg.MaxJobSeconds })
+			}
 			if done == nil {
 				return finish(sshFailed, true)
 			}
