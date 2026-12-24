@@ -46,7 +46,9 @@ exec)
   export ACTIONS_RUNNER_INPUT_JITCONFIG d=$E2E_DIR/docker name=$2
   exec "$d/run.sh";;
 stop) rm -f "$t/${!#}/running";;
-delete) rm -r "$t/$1";;
+delete)
+  if [ -e "$E2E_DIR/keep" ]; then rm "$E2E_DIR/keep"; echo "$1 is busy" >&2; exit 1; fi
+  rm -r "$t/$1";;
 esac
 `
 
@@ -68,7 +70,9 @@ exec sh -c "$last"`, 1)
 // before a start): the real coordinator reads a Mac whose places are all busy
 // and, under its stop line, has the real agent stop and delete the virtual
 // machine that wrote the most, leaves the other job running, and names the
-// lost job in status, through a restart, until it runs again.
+// lost job in status, through a restart, until it runs again. When the agent
+// cannot delete the disk as the place ends, the coordinator has it clean the
+// place again rather than stop the other job for space already given up.
 func TestStopLineStopsTheLargestVirtualMacLive(t *testing.T) {
 	e := newE2E(t)
 	home := filepath.Join(e.dir, "tart")
@@ -130,12 +134,18 @@ func TestStopLineStopsTheLargestVirtualMacLive(t *testing.T) {
 		t.Fatalf("a job was stopped with 40 GB free\n%s", e.logs())
 	}
 
-	if err := os.WriteFile(filepath.Join(e.dir, "low"), nil, 0o600); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"keep", "low"} {
+		if err := os.WriteFile(filepath.Join(e.dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	e.eventually("the largest machine is stopped and its job kept", func() bool { return len(e.saved().DiskStopped) > 0 })
-	if _, err := os.Stat(filepath.Join(home, "vms", "runner-up-box-2")); !os.IsNotExist(err) {
-		t.Fatalf("the stopped machine's disk is still there: %v", err)
+	e.eventually("the stopped machine's disk is deleted at the second try", func() bool {
+		_, err := os.Stat(filepath.Join(home, "vms", "runner-up-box-2"))
+		return os.IsNotExist(err)
+	})
+	if !e.logged("could not be deleted when it stopped") {
+		t.Fatalf("the first try to delete the disk did not fail\n%s", e.logs())
 	}
 	if alive(pids["box-2"]) || !alive(pids["box-1"]) {
 		t.Fatalf("box-1's job runs: %v, box-2's: %v; want only box-1's", alive(pids["box-1"]), alive(pids["box-2"]))

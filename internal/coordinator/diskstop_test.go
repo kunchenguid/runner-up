@@ -195,6 +195,13 @@ func TestStopLineLeavesJobsItDoesNotCover(t *testing.T) {
 			spoil: func(g *guarded) { g.disk.set(0, errors.New("exit status 255")) }},
 		{name: "written unread", started: stopLine, now: stopLine,
 			spoil: func(g *guarded) { g.vmErr = errors.New("exit status 2 unknown agent command vm-disks") }},
+		{name: "the owner's borrows", started: stopLine, now: stopLine, silent: true, spoil: func(g *guarded) {
+			for _, id := range []string{"mac-vm1", "mac-vm2"} {
+				if err := updatePlaceRun(g.cfg, id, func(run *PlaceRun) { run.BorrowID = "request-" + id }); err != nil {
+					g.t.Fatal(err)
+				}
+			}
+		}},
 		{name: "another volume is low", started: stopLine, now: stopLine, spoil: func(g *guarded) {
 			g.vms = map[string]agent.VMDisk{"mac-vm1": {WrittenMB: 9000, FreeMB: 90000}, "mac-vm2": {WrittenMB: 9000, FreeMB: 90000}}
 		}},

@@ -7,7 +7,7 @@ build:
 	go build -ldflags "$(LDFLAGS)" -o runner-up .
 
 test:
-	go test -timeout=20m ./...
+	go test ./...
 
 # The tests against real Tart, which CI skips: run on a Mac with Apple silicon
 # and Tart before a release (CONTRIBUTING.md, "Before a release").
