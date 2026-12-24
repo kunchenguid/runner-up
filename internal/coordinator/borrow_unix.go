@@ -286,7 +286,7 @@ func (s *Service) assignBorrowLocked(p config.Place, j plan.Job, busy *os.File) 
 		return false
 	}
 	run := PlaceRun{BorrowID: j.BorrowID, Pool: j.Pool, JobName: j.Name, Started: true, LaunchedAt: s.now(), Reservation: share(p),
-		DiskMB: s.Cfg.PoolDiskMB(j.Pool)}
+		DiskMB: s.Cfg.PoolDiskMB(j.Pool), Machine: p.Machine, Provider: p.Provider}
 	err := writePlaceRun(s.Cfg, p.ID, run)
 	if err == nil {
 		err = l.LaunchBorrow(p, busy, j.BorrowID)

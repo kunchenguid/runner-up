@@ -21,16 +21,22 @@ import (
 // goes on filling its machine's disk, and a full disk takes down everything
 // on it. A machine that opts in (config.Machine.StopBelowFreeDiskMB) gives up
 // one job instead. The agent deletes a stopped machine's disk before it lets
-// go of the place, but may fail to, so the place owes its disk until the agent
-// no longer lists it (DiskOwed). The next stop waits for that and for a reading
-// taken since: a reading from before would cost a second job for space already
-// on its way back.
+// go of the place, but may fail to, so the place owes its disk (DiskOwed) until
+// one of two things proves it gone. Either the agent, asked after the place let
+// go, no longer lists it, or a later run of the place, on the same machine and
+// provider, has started its job, in a machine the agent made anew in the old
+// one's place. The next stop waits for that and for a reading taken since: a
+// reading from before would cost a second job for space already on its way back.
 
 // guardReadEvery is how often a machine whose running job a stop line covers
 // is read. It is under the serve loop's default tick, which memReadEvery
 // equals, so a pass that comes a moment early does not leave the disk unread
 // for two ticks.
 const guardReadEvery = memReadEvery - time.Second
+
+// owedAskEvery is how often a machine that runs no job a stop line covers is
+// asked for a disk it still owes: no job there waits to be spared.
+const owedAskEvery = time.Minute
 
 // diskStopAsk is how long GitHub gets to answer for a runner still waiting
 // for its job, before the next largest machine is tried.
@@ -59,6 +65,8 @@ func ReadVMDisks(ctx context.Context, m config.Machine) (map[string]agent.VMDisk
 // DiskOwed is a place stopped under its machine's stop line whose disk is not
 // known to be gone.
 type DiskOwed struct {
+	// Place is as the setup had it at the stop, which is how the disk is found
+	// and deleted whatever the setup has made of the place since.
 	Place config.Place `json:"place"`
 	// Runner is the stopped one.
 	Runner string `json:"runner"`
@@ -158,47 +166,69 @@ func (v *snapshot) diskGuarded(m config.Machine) bool {
 	return m.StopBelowFreeDiskMB > 0 && slices.ContainsFunc(v.guardedRuns(m), func(r guardedRun) bool { return r.lineMB > 0 })
 }
 
+// freshDiskLocked is machine name's free disk, if it was read lately.
+func (s *Service) freshDiskLocked(name string) (int, bool) {
+	r, ok := s.Disk[name]
+	return r.FreeMB, ok && r.Err == "" && s.now().Sub(r.At) <= memReadStale()
+}
+
 // endLowDisk stops, on each machine whose free disk was read under its stop
 // line, the one job whose virtual machine wrote the most, and none while the
-// last one stopped there owes its disk. It is called with pass held, and calls
-// out with mu let go.
+// last one stopped there owes its disk. An owed disk is asked for, and its
+// place cleaned again, whatever else the machine runs and whether or not it
+// still has a line. It is called with pass held, and calls out with mu let go.
 func (s *Service) endLowDisk(ctx context.Context) {
 	if s.VMDiskReader == nil {
 		return
 	}
+	// owedAsk is an owed place, and whether a live run holds it on that
+	// machine, which cleaning it would end.
+	type owedAsk struct {
+		place config.Place
+		held  bool
+	}
 	s.mu.Lock()
+	maps.DeleteFunc(s.diskOwed, func(name string, _ *DiskOwed) bool {
+		return !slices.ContainsFunc(s.Cfg.Machines, func(m config.Machine) bool { return m.Name == name })
+	})
 	v, now, resting := s.snapshotLocked(), s.now(), maps.Clone(s.unreachable)
-	runs, owed := map[string][]guardedRun{}, map[string]config.Place{}
+	runs, owed := map[string][]guardedRun{}, map[string]owedAsk{}
 	var due []config.Machine
 	for _, m := range s.Cfg.Machines {
-		r, ok := s.Disk[m.Name]
-		if !ok || r.Err != "" || now.Sub(r.At) > memReadStale() {
-			continue
-		}
-		low := r.FreeMB < m.StopBelowFreeDiskMB
-		if !low {
+		free, read := s.freshDiskLocked(m.Name)
+		low := read && free < m.StopBelowFreeDiskMB
+		if read && !low {
 			delete(s.lowDiskSaid, m.Name)
 		}
-		if !low && s.diskOwed[m.Name] == nil {
+		guarded := v.diskGuarded(m)
+		if o := s.diskOwed[m.Name]; o != nil {
+			every := guardReadEvery
+			if !guarded {
+				every = owedAskEvery
+			}
+			st := v.place(o.Place.ID)
+			held := st.alive && st.run.Machine == m.Name
+			switch {
+			case st.alive && (!st.hasRun || st.run.RunnerName == o.Runner):
+				// The stopped run has not let go yet.
+			case held && st.run.Started && st.run.BorrowID == "" && st.run.Provider == o.Place.Provider:
+				s.noteDiskBackLocked(m.Name)
+			case now.Sub(o.asked) >= every && (guarded || !s.restingLocked(m.Name)):
+				o.asked = now
+				owed[m.Name] = owedAsk{o.Place, held}
+				due = append(due, m)
+			}
+			continue
+		}
+		if back, ok := s.diskGivenBack[m.Name]; !low || ok && s.Disk[m.Name].At.Sub(back) < guardReadEvery {
 			continue
 		}
 		on := v.guardedRuns(m)
 		if slices.ContainsFunc(on, func(r guardedRun) bool { return r.ending }) {
 			continue
 		}
-		if v.diskGuarded(m) && s.owesDiskLocked(v, m) {
-			if o := s.diskOwed[m.Name]; !v.place(o.Place.ID).alive && now.Sub(o.asked) >= guardReadEvery {
-				o.asked = now
-				owed[m.Name] = o.Place
-				due = append(due, m)
-			}
-			continue
-		}
-		if back, ok := s.diskGivenBack[m.Name]; !low || ok && r.At.Sub(back) < guardReadEvery {
-			continue
-		}
 		runs[m.Name] = on
-		if v.diskGuarded(m) {
+		if guarded {
 			due = append(due, m)
 		} else {
 			s.sayLowDiskLocked(m, "it runs no job in a virtual machine that started under a stop line")
@@ -218,14 +248,14 @@ func (s *Service) endLowDisk(ctx context.Context) {
 			s.mu.Unlock()
 			continue
 		}
-		if p, ok := owed[m.Name]; ok {
-			if _, there := read.value[p.ID]; there {
+		if o, ok := owed[m.Name]; ok {
+			if _, there := read.value[o.place.ID]; !there {
+				s.mu.Lock()
+				s.noteDiskBackLocked(m.Name)
+				s.mu.Unlock()
+			} else if !o.held {
 				left = append(left, m)
-				continue
 			}
-			s.mu.Lock()
-			s.noteDiskBackLocked(m.Name)
-			s.mu.Unlock()
 			continue
 		}
 		for i := range runs[m.Name] {
@@ -235,7 +265,7 @@ func (s *Service) endLowDisk(ctx context.Context) {
 		s.stopForDisk(ctx, m, stopOrder(runs[m.Name]))
 	}
 	cleaned := readDisksAtOnce(ctx, left, resting, func(ctx context.Context, m config.Machine) (struct{}, error) {
-		return struct{}{}, s.PlaceCleaner(ctx, m, owed[m.Name])
+		return struct{}{}, s.PlaceCleaner(ctx, m, owed[m.Name].place)
 	})
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -251,22 +281,6 @@ func (s *Service) endLowDisk(ctx context.Context) {
 		}
 		log.Warn("the disk of a virtual machine stopped for free disk could not be deleted when it stopped; cleaning its place again, and stopping no other job until it is gone")
 	}
-}
-
-// owesDiskLocked says whether the place last stopped on machine m still owes
-// its disk. One that a new run holds, or that left the setup, owes nothing.
-func (s *Service) owesDiskLocked(v *snapshot, m config.Machine) bool {
-	o := s.diskOwed[m.Name]
-	if o == nil {
-		return false
-	}
-	st := v.place(o.Place.ID)
-	p, ok := s.Cfg.Place(o.Place.ID)
-	if ok && p.Machine == m.Name && (!st.hasRun || st.run.RunnerName == o.Runner) {
-		return true
-	}
-	s.noteDiskBackLocked(m.Name)
-	return false
 }
 
 // noteDiskBackLocked records that the place last stopped on machine name owes
@@ -325,12 +339,13 @@ func (s *Service) stopForDisk(ctx context.Context, m config.Machine, runs []guar
 // sayLowDiskLocked logs that machine m is under its stop line and stays
 // there, once until why changes or it reads above the line.
 func (s *Service) sayLowDiskLocked(m config.Machine, why string) {
-	if s.Disk[m.Name].FreeMB >= m.StopBelowFreeDiskMB || s.lowDiskSaid[m.Name] == why {
+	free, read := s.freshDiskLocked(m.Name)
+	if !read || free >= m.StopBelowFreeDiskMB || s.lowDiskSaid[m.Name] == why {
 		return
 	}
 	s.lowDiskSaid[m.Name] = why
 	s.Log.Warn("the machine's free disk is under its stop line, and no job was stopped", "machine", m.Name,
-		"freeMB", s.Disk[m.Name].FreeMB, "stopLineMB", m.StopBelowFreeDiskMB, "why", why)
+		"freeMB", free, "stopLineMB", m.StopBelowFreeDiskMB, "why", why)
 }
 
 // noteDiskStopLocked keeps the job of place p's ended run, if a stop line

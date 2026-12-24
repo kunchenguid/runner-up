@@ -53,8 +53,10 @@ type guarded struct {
 	// left are the places whose disk outlives their run, as when the agent
 	// could not delete it.
 	left map[string]bool
-	// cleaned are the places the agent was asked to clean again.
+	// cleaned are the places the agent was asked to clean again, and asks
+	// counts the times it was asked for its machines' disks.
 	cleaned []string
+	asks    int
 	log     *bytes.Buffer
 }
 
@@ -88,6 +90,7 @@ func (g *guarded) serve(svc *Service) {
 	svc.Reach = nil
 	svc.DiskReader = g.disk.read
 	svc.VMDiskReader = func(context.Context, config.Machine) (map[string]agent.VMDisk, error) {
+		g.asks++
 		disks := maps.Clone(g.vms)
 		maps.DeleteFunc(disks, func(id string, _ agent.VMDisk) bool { return !held(g.t, g.cfg, id) && !g.left[id] })
 		return disks, g.vmErr
@@ -337,28 +340,66 @@ func TestADiskThatWasNotDeletedCostsNoOtherJob(t *testing.T) {
 	g.wantStopped("a reading since is still low", "mac-vm2", "mac-vm1")
 }
 
-// Intent (README, "Free-disk stop line"): a stopped place that a new run
-// holds, whose agent cleaned it first, or that left the setup, no longer keeps
-// the machine from its next stop.
-func TestAPlaceInUseOrGoneOwesNoDisk(t *testing.T) {
+// Intent (README, "Free-disk stop line": the next job is stopped only after
+// the first one's disk is gone): what the setup makes of the stopped place, or
+// a run that only holds it, does not delete its disk. Only the agent no longer
+// listing it, or a later job started there in a machine made anew, does. Until
+// then the place is cleaned as it was when stopped, unless a live run there
+// would be ended by it.
+func TestAStoppedPlaceOwesItsDiskUntilItIsProvedGone(t *testing.T) {
+	// change applies the setup with mac-vm2 as edit leaves it.
+	change := func(g *guarded, edit func(*config.Config)) {
+		next := guardMac(g.cfg.StateDir, stopLine)
+		edit(next)
+		reload(g.t, g.svc, next)
+	}
+	remove := func(c *config.Config) { c.Machines[0].Places = slices.Delete(c.Machines[0].Places, 1, 2) }
+	// newRun has mac-vm2 take a waiting job.
+	newRun := func(g *guarded) {
+		g.disk.set(40960, nil)
+		g.pass()
+		if !held(g.t, g.cfg, "mac-vm2") {
+			g.t.Fatal("no new job took mac-vm2")
+		}
+	}
+	unlisted := func(g *guarded) {
+		delete(g.left, "mac-vm2")
+		delete(g.vms, "mac-vm2")
+	}
 	for _, tc := range []struct {
-		name string
-		free func(*guarded)
-		next string
+		name  string
+		after func(*guarded)
+		// cleans: the place is cleaned at every pass while it owes.
+		cleans bool
+		proof  func(*guarded)
+		next   string
 	}{
-		{"a new run holds it", func(g *guarded) {
-			g.disk.set(40960, nil)
-			g.pass()
-			if !held(g.t, g.cfg, "mac-vm2") {
-				g.t.Fatal("no new job took mac-vm2")
-			}
+		{"it left the setup", func(g *guarded) { change(g, remove) }, true, unlisted, "mac-vm1"},
+		{"it runs a job on another machine", func(g *guarded) {
+			change(g, func(c *config.Config) {
+				moved := c.Machines[0].Places[1]
+				remove(c)
+				c.Machines = append(c.Machines, config.Machine{Name: "mac2", SSH: []string{"ci@mac2"}, Places: []config.Place{moved}})
+			})
+			newRun(g)
 			startedJob(g.t, g.cfg, "mac-vm2")
-		}, "mac-vm2"},
-		{"it left the setup", func(g *guarded) {
-			next := guardMac(g.cfg.StateDir, stopLine)
-			next.Machines[0].Places = slices.Delete(next.Machines[0].Places, 1, 2)
-			reload(g.t, g.svc, next)
-		}, "mac-vm1"},
+		}, true, unlisted, "mac-vm1"},
+		{"it runs a job of another provider", func(g *guarded) {
+			change(g, func(c *config.Config) {
+				p := &c.Machines[0].Places[1]
+				p.Provider, p.Image = config.ProviderHost, ""
+			})
+			newRun(g)
+			startedJob(g.t, g.cfg, "mac-vm2")
+			change(g, func(*config.Config) {})
+		}, false, unlisted, "mac-vm1"},
+		{"a borrow holds it", func(g *guarded) {
+			newRun(g)
+			if err := updatePlaceRun(g.cfg, "mac-vm2", func(run *PlaceRun) { run.BorrowID, run.Started = "request-1", true }); err != nil {
+				g.t.Fatal(err)
+			}
+		}, false, unlisted, "mac-vm1"},
+		{"a new run waits for its job", newRun, false, func(g *guarded) { startedJob(g.t, g.cfg, "mac-vm2") }, "mac-vm2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := newGuarded(t, stopLine)
@@ -367,17 +408,106 @@ func TestAPlaceInUseOrGoneOwesNoDisk(t *testing.T) {
 			g.pass()
 			g.launcher.finish(t, "mac-vm2")
 			g.pass()
-			tc.free(g)
-			cleaned := len(g.cleaned)
+			tc.after(g)
+			asks, cleaned := g.asks, len(g.cleaned)
 			g.fall(2000, 3000, 15000)
+			for range 3 {
+				g.pass()
+			}
+			g.wantStopped("the disk is not proved gone", "mac-vm2")
+			if g.asks != asks+3 {
+				t.Fatalf("asked for the disk %d times in 3 passes", g.asks-asks)
+			}
+			if tc.cleans {
+				cleaned += 3
+			}
+			if want := slices.Repeat([]string{"mac tart mac-vm2"}, cleaned); !slices.Equal(g.cleaned, want) {
+				t.Fatalf("cleaned %v, want %v", g.cleaned, want)
+			}
+			tc.proof(g)
 			g.pass()
-			g.wantStopped("before a reading since", "mac-vm2")
+			g.wantStopped("the disk is gone, with no reading since", "mac-vm2")
 			g.pass()
 			g.wantStopped("a reading since is low", "mac-vm2", tc.next)
-			if len(g.cleaned) != cleaned {
-				t.Fatalf("cleaned %v, want no more than the first %d", g.cleaned, cleaned)
-			}
 		})
+	}
+}
+
+// Intent (README, "Free-disk stop line": while the agent still lists the
+// stopped machine's disk, its place is cleaned again): that holds when the
+// stopped job was the last one the line covered, when the owner then drops the
+// line, and while free disk cannot be read. With no job to spare the machine is
+// asked once a minute, and not while it rests or once the disk is gone.
+func TestTheLastCoveredJobsDiskIsCleanedUntilItIsGone(t *testing.T) {
+	for _, line := range []int{stopLine, 0} {
+		t.Run(fmt.Sprintf("line then %d", line), func(t *testing.T) {
+			g := newGuarded(t, stopLine)
+			g.left["mac-vm2"] = true
+			g.fall(2000, 3000, 15000)
+			g.launcher.finish(t, "mac-vm1")
+			g.pass()
+			g.wantStopped("under the line", "mac-vm2")
+			g.launcher.finish(t, "mac-vm2")
+			if line == 0 {
+				reload(t, g.svc, guardMac(g.cfg.StateDir, 0))
+			}
+			g.disk.set(0, errors.New("exit status 255"))
+			g.asks = 0
+			want := func(when string, asks, cleaned int) {
+				t.Helper()
+				if g.asks != asks || len(g.cleaned) != cleaned {
+					t.Fatalf("%s: asked %d times and cleaned %v, want %d and %d", when, g.asks, g.cleaned, asks, cleaned)
+				}
+			}
+			// Six passes are 54 seconds, and seven are 63.
+			passes := func(n int) {
+				for range n {
+					g.pass()
+				}
+			}
+			passes(1)
+			want("the disk is left", 1, 1)
+			passes(6)
+			want("within the minute", 1, 1)
+			passes(1)
+			want("a minute later", 2, 2)
+			g.svc.unreachable["mac"] = g.now
+			passes(7)
+			want("while the machine rests", 2, 2)
+			delete(g.svc.unreachable, "mac")
+			passes(1)
+			want("the machine answers again", 3, 3)
+			delete(g.left, "mac-vm2")
+			passes(7)
+			want("the disk is gone", 4, 3)
+			passes(14)
+			want("nothing is owed", 4, 3)
+			g.wantStopped("in the end", "mac-vm2")
+		})
+	}
+}
+
+// A machine that leaves the setup is the owner's to clean: nothing is asked of
+// it for the disk it owed, nor when it comes back.
+func TestAMachineThatLeftTheSetupOwesNoDisk(t *testing.T) {
+	g := newGuarded(t, stopLine)
+	g.left["mac-vm2"] = true
+	g.fall(2000, 3000, 15000)
+	g.launcher.finish(t, "mac-vm1")
+	g.pass()
+	g.launcher.finish(t, "mac-vm2")
+	g.pass()
+	asks := g.asks
+	next := guardMac(g.cfg.StateDir, stopLine)
+	next.Machines[0].Name = "mac2"
+	reload(t, g.svc, next)
+	g.pass()
+	reload(t, g.svc, guardMac(g.cfg.StateDir, stopLine))
+	for range 7 {
+		g.pass()
+	}
+	if g.asks != asks || len(g.cleaned) != 1 {
+		t.Fatalf("asked %d more times and cleaned %v, want no more than the first", g.asks-asks, g.cleaned)
 	}
 }
 

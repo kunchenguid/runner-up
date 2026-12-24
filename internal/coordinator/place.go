@@ -87,6 +87,10 @@ type PlaceRun struct {
 	// and DiskStop is set once the runner was stopped under it (diskstop.go).
 	StopBelowFreeDiskMB int       `json:"stopBelowFreeDiskMB,omitempty"`
 	DiskStop            *DiskStop `json:"diskStop,omitempty"`
+	// Machine and Provider are the place's at launch, whatever the setup has
+	// made of the place since.
+	Machine  string `json:"machine,omitempty"`
+	Provider string `json:"provider,omitempty"`
 }
 
 // ProcLauncher is the real Launcher.
