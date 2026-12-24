@@ -92,6 +92,7 @@ func TestVMDisksCountsOnlyWhatEachMachineWrote(t *testing.T) {
 	if err != nil {
 		t.Fatalf("agent vm-disks: %v", err)
 	}
+	t.Logf("$ runner-up agent vm-disks (1 GB sparse clones with 8 MB and 24 MB private writes, plus an unrelated VM)\n%s", out)
 	var got map[string]VMDisk
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatal(err)

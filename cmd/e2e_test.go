@@ -66,6 +66,9 @@ type actionsStandIn struct {
 	names   map[int64]string
 	busy    map[int64]bool
 	refused []int64
+	// removeErrorFor makes one runner's removal unavailable, without breaking
+	// the local scale-set session or other runners' removals.
+	removeErrorFor int64
 	// containerUp, when set, says whether the place's container runs; up
 	// records its answer at each removal asked for.
 	containerUp func() bool
@@ -143,6 +146,8 @@ func (a *actionsStandIn) serve(w http.ResponseWriter, r *http.Request) {
 		reply(http.StatusCreated, map[string]string{"token": "registration-token"})
 	case r.Method == http.MethodPost && strings.HasSuffix(path, "/actions/runner-registration"):
 		reply(http.StatusOK, map[string]string{"url": a.URL + "/tenant/", "token": adminToken()})
+	case r.Method == http.MethodGet && path == "/tenant/_apis/runtime/runnergroups/":
+		reply(http.StatusOK, map[string]any{"count": 1, "value": []any{map[string]any{"id": 1, "name": "Default"}}})
 	case r.Method == http.MethodGet && path == sets:
 		name := r.URL.Query().Get("name")
 		if _, ok := a.sets[name]; !ok {
@@ -206,6 +211,10 @@ func (a *actionsStandIn) serve(w http.ResponseWriter, r *http.Request) {
 		id, _ := strconv.ParseInt(strings.TrimPrefix(path, "/tenant/_apis/distributedtask/pools/0/agents/"), 10, 64)
 		if a.containerUp != nil {
 			a.up = append(a.up, a.containerUp())
+		}
+		if id == a.removeErrorFor {
+			reply(http.StatusServiceUnavailable, map[string]string{"message": "synthetic removal outage"})
+			return
 		}
 		if a.busy[id] {
 			// GitHub's answer, as it refused a runner it had given a job.

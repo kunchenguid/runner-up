@@ -134,6 +134,7 @@ func TestStopLineConfigCLI(t *testing.T) {
 			if !strings.Contains(string(out), want) {
 				t.Fatalf("check-config says %s; want %q", out, want)
 			}
+			t.Logf("$ runner-up check-config (provider=%s minFreeDiskMB=%d stopBelowFreeDiskMB=%d)\n%s", tc.provider, tc.floor, tc.line, out)
 		})
 	}
 }
