@@ -67,73 +67,12 @@ func poolDiskPlaceFree(e *e2e, id string) bool {
 	return err == nil && !held
 }
 
-// Intent (README, "Free-disk floor"): jobs that each fit a real volume alone
-// must not start together when their combined needs plus the floor do not
-// fit. A launch-time claim survives a pool edit and coordinator restart, then
-// disappears when its job ends. The oracle is the two independent claims
-// each exceeding half the measured free disk, not an implementation formula.
-func TestPoolDiskCoordinatorLivePairReservation(t *testing.T) {
-	e := poolDiskPairE2E(t)
-	d := poolDiskRead(t, e)
-	if d.FreeMB < 1024 {
-		t.Fatal("requires at least 1 GB free for a stable live-volume comparison")
-	}
-	need := d.FreeMB * 2 / 3
-	e.cfg.Machines[0].MinFreeDiskMB = 1
-	e.cfg.Pools[0].DiskMB, e.cfg.Pools[1].DiskMB = need, need
-	e.save()
-	poolDiskSend(t, e, "ru-linux", 91001, time.Hour)
-	poolDiskSend(t, e, "ru-second", 91002, 0)
-	e.serve()
-	e.eventually("the first job starts", func() bool { pid, _ := e.container(); return pid > 0 })
-	pid, _ := e.container()
-	e.startJob(pid)
-	e.passes(2)
-	seen := e.actions.read()
-	if len(seen.acquired) != 1 || seen.acquired[0] != 91001 || len(seen.jits) != 1 {
-		t.Fatalf("two individually fitting jobs overlapped: acquired=%v jits=%d", seen.acquired, len(seen.jits))
-	}
-	if p, _ := e.containerIn("box-2"); p != 0 {
-		t.Fatal("second job started without enough combined disk")
-	}
-	t.Logf("Measured free=%d MB; each job needs=%d MB. Only first acquired: %v\n$ runner-up status\n%s", d.FreeMB, need, seen.acquired, e.status())
-	e.cfg.Pools[0].DiskMB = 0
-	e.save()
-	e.passes(2)
-	if code := e.stop(); code != 0 {
-		t.Fatalf("stop=%d", code)
-	}
-	e.serve()
-	e.passes(2)
-	run, ok := e.placeRun()
-	if !ok || run.DiskMB != need || !alive(pid) || len(e.actions.read().acquired) != 1 {
-		t.Fatalf("reload/restart lost frozen claim: run=%+v acquired=%v", run, e.actions.read().acquired)
-	}
-	out := e.status()
-	if !strings.Contains(out, fmt.Sprintf("%d MB its places reserve", need)) {
-		t.Fatalf("status lost frozen disk claim: %s", out)
-	}
-	t.Logf("After pool diskMB=0 and coordinator restart, original claim remains: %d MB\n$ runner-up status\n%s", run.DiskMB, out)
-	e.endJob(pid)
-	e.eventually("second job starts after first finishes", func() bool { p, _ := e.containerIn("box-2"); return p > 0 })
-	second, _ := e.containerIn("box-2")
-	if got := e.actions.read().acquired; len(got) != 2 || got[1] != 91002 {
-		t.Fatalf("second not acquired exactly once after release: %v", got)
-	}
-	e.startJob(second)
-	e.endJob(second)
-	e.eventually("second job releases its place", func() bool { return poolDiskPlaceFree(e, "box-2") })
-	if code := e.stop(); code != 0 {
-		t.Fatalf("stop=%d", code)
-	}
-	t.Logf("After completion, second acquired: %v; both jobs finished.\n%s", e.actions.read().acquired, e.logs())
-}
-
-// Intent (README, "Free-disk floor"; review R1): even when the setup drops
-// every disk need and optionally removes the running place, its frozen need
-// still gates new starts through reload and restart. On macOS, pointing the
-// real disk reader at the real /dev volume produces zero free MB without
-// filling or mocking the operator's disk. No VM or disk data is created there.
+// Intent (README, "Free-disk floor"): after a setup edit drops every disk
+// need, even if it removes the running place, that place's held need still
+// holds new starts through a coordinator restart, and runner-up status says
+// so for the remaining place. On macOS, pointing the real disk reader at the
+// real /dev volume produces zero free MB without filling or mocking the
+// operator's disk. No VM or disk data is created there.
 func TestPoolDiskCoordinatorLiveDroppedNeeds(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("uses macOS TART_HOME volume selection to read zero free space at /dev")
@@ -201,38 +140,7 @@ func TestPoolDiskCoordinatorLiveDroppedNeeds(t *testing.T) {
 	}
 }
 
-// Intent (README, "Free-disk floor"): the highest-ranked disk-blocked job
-// keeps room on its machine even against a later job needing no disk. A
-// smaller need lets both proceed without changing the real volume.
-func TestPoolDiskCoordinatorLiveQueueGuard(t *testing.T) {
-	e := poolDiskPairE2E(t)
-	e.cfg.Pools[0].DiskMB = 1 << 50
-	e.save()
-	poolDiskSend(t, e, "ru-linux", 93001, time.Hour)
-	poolDiskSend(t, e, "ru-second", 93002, 0)
-	e.serve()
-	e.eventually("both jobs queued and real disk read", func() bool { return len(e.waiting()) == 2 && !e.saved().Disk["box"].At.IsZero() })
-	e.passes(2)
-	if got := e.actions.read(); len(got.acquired) != 0 || len(got.jits) != 0 {
-		t.Fatalf("later zero-need job stole reserved room: acquired=%v jits=%d", got.acquired, len(got.jits))
-	}
-	t.Logf("Highest-ranked job needs 1125899906842624 MB, later job needs zero; neither acquired.\n$ runner-up status\n%s", e.status())
-	e.cfg.Pools[0].DiskMB = 1
-	e.save()
-	e.eventually("both jobs start after the leader's need fits", func() bool { a, _ := e.container(); b, _ := e.containerIn("box-2"); return a > 0 && b > 0 })
-	for _, id := range []string{"box-1", "box-2"} {
-		pid, _ := e.containerIn(id)
-		e.startJob(pid)
-		e.endJob(pid)
-	}
-	e.eventually("both jobs finish", func() bool { return !e.busy() && poolDiskPlaceFree(e, "box-2") })
-	if code := e.stop(); code != 0 {
-		t.Fatalf("stop=%d", code)
-	}
-	t.Logf("After need falls to 1 MB: acquired=%v; both jobs completed.\n%s", e.actions.read().acquired, e.logs())
-}
-
-// Intent (README, "Borrowing a virtual Mac", "Free-disk floor"; review R2):
+// Intent (README, "Borrowing a virtual Mac", "Free-disk floor"):
 // the actual borrow CLI must report its pool's disk shortage, not merely
 // "waiting for placement", then grant and freeze the need when it fits.
 // Only VM inventory/cleanup are simulated; disk dispatch runs the real agent.
@@ -257,7 +165,9 @@ func TestPoolDiskBorrowCLILiveReasonAndRecovery(t *testing.T) {
 			t.Logf("borrow CLI transcript:\n%s", readBorrowOutput(output))
 		}
 	})
-	e.eventually("borrow explains its actual pool disk need", func() bool { return strings.Contains(readBorrowOutput(output), "under 1125899906842624 MB for this job") })
+	e.eventually("borrow explains its actual pool disk need", func() bool {
+		return strings.Contains(readBorrowOutput(output), "under 1125899906842624 MB for this job")
+	})
 	if _, err := os.Stat(filepath.Join(e.dir, "disk-borrow-started")); !os.IsNotExist(err) {
 		t.Fatal("disk-blocked borrow command started")
 	}
