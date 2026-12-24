@@ -1,0 +1,11 @@
+Validation scope: real runner-up coordinator, place-runner and agent processes on Darwin arm64. GitHub scale-set HTTP, SSH, Tart lifecycle and runner job messages are synthetic local external boundaries. No actual Tart guest, production GitHub account, or Linux KVM VM was exercised. Agent disk accounting used actual APFS sparse clones, private writes and directory permissions.
+
+Results:
+- stop-line-e2e.txt: existing E2E and config CLI checks passed; largest writer stopped, failed deletion retried, other job survived, status persisted through restart, rerun cleared marker.
+- local-safety-probes.txt: CLI output, launch-time line/provider coverage, failed cleanup after removing a place, unreadable inventory, post-reclamation reading before the second stop, and rerun during cleanup passed.
+- Initial LastDiskWithLineDisabled failure was a disposable setup error: the unread marker blocked vm-disks as well as free-disk readings, so reclamation could not be attempted. The fixed marker fails free-disk readings alone.
+- Initial WaitingRunner failure was a disposable observer error: actionsStandIn.containerUp had not been set, so no removal-time liveness observation was recorded. The corrected observer checks the actual runner process during the HTTP DELETE.
+- local-safety-probes-retry.txt: both corrected probes passed, including the once-a-minute retry after the final covered job ended and the owner disabled the line.
+- focused-coordinator-agent.txt: focused safety-boundary regression tests passed. Coordinator tests use in-process doubles and are supplementary, not live evidence. Agent vm-disks test executes the actual agent CLI against allocated sparse-clone files and an inaccessible directory.
+
+Disposable probe source is retained as disk_probe_local_test.go.txt for reproducibility only. It was removed from the worktree; no additional time-waiting E2E tests are being committed. All launched tests completed and their exit codes are retained. No full suite, separate linter, formatter, push, PR, CI, or pipeline control was run.

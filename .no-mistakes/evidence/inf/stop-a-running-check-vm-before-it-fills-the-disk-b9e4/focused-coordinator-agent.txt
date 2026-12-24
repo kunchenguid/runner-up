@@ -1,0 +1,96 @@
+$ go test -vet=off ./internal/coordinator ./internal/agent -run ^(TestStopLine.*|TestStoppedJob.*|TestALostJob.*|TestADiskThatWasNotDeletedCostsNoOtherJob|TestAStoppedPlaceOwesItsDiskUntilItIsProvedGone|TestTheLastCoveredJobsDiskIsCleanedUntilItIsGone|TestAMachineThatLeftTheSetupOwesNoDisk|TestARestingMachineIsReadOnlyForItsStopLine|TestStopOrderInEveryCase|TestVMDisksCountsOnlyWhatEachMachineWrote)$ -v -count=1 -timeout=2m
+=== RUN   TestStopLineStopsTheLargestWriterOneAtATime
+--- PASS: TestStopLineStopsTheLargestWriterOneAtATime (0.04s)
+=== RUN   TestStopLineLeavesJobsItDoesNotCover
+=== RUN   TestStopLineLeavesJobsItDoesNotCover/covered
+=== RUN   TestStopLineLeavesJobsItDoesNotCover/no_line
+=== RUN   TestStopLineLeavesJobsItDoesNotCover/line_set_after_the_start
+=== RUN   TestStopLineLeavesJobsItDoesNotCover/line_raised_after_the_start
+=== RUN   TestStopLineLeavesJobsItDoesNotCover/line_lowered_after_the_start
+=== RUN   TestStopLineLeavesJobsItDoesNotCover/line_dropped_after_the_start
+=== RUN   TestStopLineLeavesJobsItDoesNotCover/free_disk_unread
+=== RUN   TestStopLineLeavesJobsItDoesNotCover/written_unread
+=== RUN   TestStopLineLeavesJobsItDoesNotCover/the_owner's_borrows
+=== RUN   TestStopLineLeavesJobsItDoesNotCover/another_volume_is_low
+--- PASS: TestStopLineLeavesJobsItDoesNotCover (0.19s)
+    --- PASS: TestStopLineLeavesJobsItDoesNotCover/covered (0.03s)
+    --- PASS: TestStopLineLeavesJobsItDoesNotCover/no_line (0.02s)
+    --- PASS: TestStopLineLeavesJobsItDoesNotCover/line_set_after_the_start (0.02s)
+    --- PASS: TestStopLineLeavesJobsItDoesNotCover/line_raised_after_the_start (0.01s)
+    --- PASS: TestStopLineLeavesJobsItDoesNotCover/line_lowered_after_the_start (0.04s)
+    --- PASS: TestStopLineLeavesJobsItDoesNotCover/line_dropped_after_the_start (0.02s)
+    --- PASS: TestStopLineLeavesJobsItDoesNotCover/free_disk_unread (0.02s)
+    --- PASS: TestStopLineLeavesJobsItDoesNotCover/written_unread (0.01s)
+    --- PASS: TestStopLineLeavesJobsItDoesNotCover/the_owner's_borrows (0.02s)
+    --- PASS: TestStopLineLeavesJobsItDoesNotCover/another_volume_is_low (0.01s)
+=== RUN   TestStopLineCoversAJobByTheProviderItStartedWith
+=== RUN   TestStopLineCoversAJobByTheProviderItStartedWith/docker_now_kvm
+=== RUN   TestStopLineCoversAJobByTheProviderItStartedWith/kvm_now_docker
+--- PASS: TestStopLineCoversAJobByTheProviderItStartedWith (0.02s)
+    --- PASS: TestStopLineCoversAJobByTheProviderItStartedWith/docker_now_kvm (0.01s)
+    --- PASS: TestStopLineCoversAJobByTheProviderItStartedWith/kvm_now_docker (0.01s)
+=== RUN   TestStopLineRemovesAWaitingRunnerFirst
+=== RUN   TestStopLineRemovesAWaitingRunnerFirst/GitHub_answers_true
+=== RUN   TestStopLineRemovesAWaitingRunnerFirst/GitHub_answers_false
+--- PASS: TestStopLineRemovesAWaitingRunnerFirst (0.02s)
+    --- PASS: TestStopLineRemovesAWaitingRunnerFirst/GitHub_answers_true (0.01s)
+    --- PASS: TestStopLineRemovesAWaitingRunnerFirst/GitHub_answers_false (0.01s)
+=== RUN   TestStoppedJobStaysMarkedUntilItRunsAgain
+--- PASS: TestStoppedJobStaysMarkedUntilItRunsAgain (0.01s)
+=== RUN   TestALostJobThatRanAgainBeforeItsPlaceLetGoIsNotListed
+=== RUN   TestALostJobThatRanAgainBeforeItsPlaceLetGoIsNotListed/the_job_runs_again
+=== RUN   TestALostJobThatRanAgainBeforeItsPlaceLetGoIsNotListed/another_job_of_the_run_starts
+=== RUN   TestALostJobThatRanAgainBeforeItsPlaceLetGoIsNotListed/the_job_of_another_run_starts
+--- PASS: TestALostJobThatRanAgainBeforeItsPlaceLetGoIsNotListed (0.05s)
+    --- PASS: TestALostJobThatRanAgainBeforeItsPlaceLetGoIsNotListed/the_job_runs_again (0.01s)
+    --- PASS: TestALostJobThatRanAgainBeforeItsPlaceLetGoIsNotListed/another_job_of_the_run_starts (0.02s)
+    --- PASS: TestALostJobThatRanAgainBeforeItsPlaceLetGoIsNotListed/the_job_of_another_run_starts (0.01s)
+=== RUN   TestADiskThatWasNotDeletedCostsNoOtherJob
+--- PASS: TestADiskThatWasNotDeletedCostsNoOtherJob (0.02s)
+=== RUN   TestAStoppedPlaceOwesItsDiskUntilItIsProvedGone
+=== RUN   TestAStoppedPlaceOwesItsDiskUntilItIsProvedGone/it_left_the_setup
+=== RUN   TestAStoppedPlaceOwesItsDiskUntilItIsProvedGone/it_runs_a_job_on_another_machine
+=== RUN   TestAStoppedPlaceOwesItsDiskUntilItIsProvedGone/it_runs_a_job_of_another_provider
+=== RUN   TestAStoppedPlaceOwesItsDiskUntilItIsProvedGone/a_borrow_holds_it
+=== RUN   TestAStoppedPlaceOwesItsDiskUntilItIsProvedGone/a_new_run_waits_for_its_job
+--- PASS: TestAStoppedPlaceOwesItsDiskUntilItIsProvedGone (0.17s)
+    --- PASS: TestAStoppedPlaceOwesItsDiskUntilItIsProvedGone/it_left_the_setup (0.03s)
+    --- PASS: TestAStoppedPlaceOwesItsDiskUntilItIsProvedGone/it_runs_a_job_on_another_machine (0.06s)
+    --- PASS: TestAStoppedPlaceOwesItsDiskUntilItIsProvedGone/it_runs_a_job_of_another_provider (0.02s)
+    --- PASS: TestAStoppedPlaceOwesItsDiskUntilItIsProvedGone/a_borrow_holds_it (0.03s)
+    --- PASS: TestAStoppedPlaceOwesItsDiskUntilItIsProvedGone/a_new_run_waits_for_its_job (0.02s)
+=== RUN   TestTheLastCoveredJobsDiskIsCleanedUntilItIsGone
+=== RUN   TestTheLastCoveredJobsDiskIsCleanedUntilItIsGone/line_then_5120
+=== RUN   TestTheLastCoveredJobsDiskIsCleanedUntilItIsGone/line_then_0
+--- PASS: TestTheLastCoveredJobsDiskIsCleanedUntilItIsGone (0.14s)
+    --- PASS: TestTheLastCoveredJobsDiskIsCleanedUntilItIsGone/line_then_5120 (0.09s)
+    --- PASS: TestTheLastCoveredJobsDiskIsCleanedUntilItIsGone/line_then_0 (0.05s)
+=== RUN   TestAMachineThatLeftTheSetupOwesNoDisk
+--- PASS: TestAMachineThatLeftTheSetupOwesNoDisk (0.02s)
+=== RUN   TestStoppedJobIsTheOneAnOrganizationsRunnerRan
+=== RUN   TestStoppedJobIsTheOneAnOrganizationsRunnerRan/named_before_the_stop_true
+=== RUN   TestStoppedJobIsTheOneAnOrganizationsRunnerRan/named_before_the_stop_false
+--- PASS: TestStoppedJobIsTheOneAnOrganizationsRunnerRan (0.03s)
+    --- PASS: TestStoppedJobIsTheOneAnOrganizationsRunnerRan/named_before_the_stop_true (0.01s)
+    --- PASS: TestStoppedJobIsTheOneAnOrganizationsRunnerRan/named_before_the_stop_false (0.01s)
+=== RUN   TestARestingMachineIsReadOnlyForItsStopLine
+=== RUN   TestARestingMachineIsReadOnlyForItsStopLine/line_5120
+=== RUN   TestARestingMachineIsReadOnlyForItsStopLine/line_0
+--- PASS: TestARestingMachineIsReadOnlyForItsStopLine (0.04s)
+    --- PASS: TestARestingMachineIsReadOnlyForItsStopLine/line_5120 (0.01s)
+    --- PASS: TestARestingMachineIsReadOnlyForItsStopLine/line_0 (0.02s)
+=== RUN   TestStopOrderInEveryCase
+    diskstop_test.go:761: 1271485 cases
+--- PASS: TestStopOrderInEveryCase (0.71s)
+PASS
+ok  	github.com/kunchenguid/runner-up/internal/coordinator	1.623s
+=== RUN   TestVMDisksCountsOnlyWhatEachMachineWrote
+    vmdisk_unix_test.go:95: $ runner-up agent vm-disks (1 GB sparse clones with 8 MB and 24 MB private writes, plus an unrelated VM)
+        {"mac-1":{"writtenMB":8,"freeMB":104578},"mac-2":{"writtenMB":24,"freeMB":104578}}
+=== RUN   TestVMDisksCountsOnlyWhatEachMachineWrote/a_folder_that_cannot_be_entered
+--- PASS: TestVMDisksCountsOnlyWhatEachMachineWrote (0.79s)
+    --- PASS: TestVMDisksCountsOnlyWhatEachMachineWrote/a_folder_that_cannot_be_entered (0.01s)
+PASS
+ok  	github.com/kunchenguid/runner-up/internal/agent	0.961s
+
+exit=0

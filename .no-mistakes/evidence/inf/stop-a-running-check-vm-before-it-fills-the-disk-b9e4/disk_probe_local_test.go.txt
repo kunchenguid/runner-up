@@ -1,0 +1,142 @@
+//go:build darwin && arm64
+
+package cmd
+
+import (
+ "crypto/rand"
+ "fmt"
+ "os"
+ "path/filepath"
+ "strings"
+ "testing"
+ "time"
+
+ "github.com/actions/scaleset"
+ "github.com/kunchenguid/runner-up/internal/config"
+ "github.com/kunchenguid/runner-up/internal/coordinator"
+ "github.com/kunchenguid/runner-up/internal/testbin"
+ "github.com/kunchenguid/runner-up/internal/testrun"
+)
+
+// Disposable live probes: the oracle is the README's opt-in, one-job cost,
+// reclamation, and rerun contracts. Real coordinator/agent programs run against
+// local synthetic GitHub, SSH, Tart and runner boundaries, not real guests.
+func probeSetup(t *testing.T, line int, providers ...string) (*e2e, string) {
+ e := newE2E(t)
+ home := filepath.Join(e.dir,"tart")
+ e.env = append(e.env,"TART_HOME="+home)
+ tartScript := strings.Replace(diskTart,"delete)\n",`delete)
+  while [ -e "$E2E_DIR/delay-delete" ]; do sleep 0.05; done
+  if [ -e "$E2E_DIR/block-delete" ]; then echo 'disk busy' >&2; exit 1; fi
+`,1)
+ sshScript := strings.Replace(lowDiskSSH,`[ -e "$E2E_DIR/low" ] && [ -e "$TART_HOME/vms/runner-up-box-2" ] && free=2000`,`[ -e "$E2E_DIR/low" ] && free=2000`,1)
+ sshScript = strings.Replace(sshScript,"  free=40960",`  if [ -e "$E2E_DIR/unread" ]; then echo 'inventory unavailable' >&2; exit 1; fi
+  case "$last" in *"'agent' 'disk'"*) if [ -e "$E2E_DIR/unread-free" ]; then echo 'free disk unavailable' >&2; exit 1; fi;; esac
+  free=40960`,1)
+ for name, body := range map[string]string{"tart":tartScript,"ssh":sshScript} { if err:=os.WriteFile(filepath.Join(e.dir,"bin",name),[]byte(body),0755);err!=nil {t.Fatal(err)} }
+ archive:=filepath.Join(testbin.Dir(t),"probe-empty.tar.gz")
+ if err:=os.WriteFile(archive,nil,0600);err!=nil {t.Fatal(err)}
+ m:=&e.cfg.Machines[0]
+ m.Agent=testbin.Build(t,"-X github.com/kunchenguid/runner-up/internal/agent.runnerArchive="+archive)
+ m.Cores,m.MemoryMB,m.MinFreeDiskMB,m.StopBelowFreeDiskMB=8,16384,14336,line
+ first:=m.Places[0]; m.Places=nil
+ for i,provider:=range providers { p:=first;p.ID=fmt.Sprintf("box-%d",i+1);p.Provider=provider;if provider==config.ProviderTart {p.Image="ghcr.io/cirruslabs/macos-sequoia-base:latest"};m.Places=append(m.Places,p) }
+ e.save()
+ return e,home
+}
+func probeMarker(t *testing.T,e *e2e,name string,on bool) { t.Helper();p:=filepath.Join(e.dir,name);var err error;if on {err=os.WriteFile(p,nil,0600)} else {err=os.Remove(p)};if err!=nil {t.Fatal(err)} }
+func probeLaunch(t *testing.T,e *e2e,home string,started bool) (map[string]int,map[string]coordinator.PlaceRun,map[string]scaleset.JobMessageBase) {
+ t.Helper();jobs:=map[string]scaleset.JobMessageBase{}
+ all:=[]scaleset.JobMessageBase{verifyJob(t),journeysJob(t)}
+ for _,j:=range all[:len(e.cfg.Machines[0].Places)] {jobs[j.JobDisplayName]=j;e.actions.send(scaleset.JobAvailable{JobMessageBase:jobMessage(j,scaleset.MessageTypeJobAvailable)})}
+ e.serve();pids:=map[string]int{};runs:=map[string]coordinator.PlaceRun{}
+ for i,p:=range e.cfg.Machines[0].Places {id:=p.ID;e.eventually(id+" runner starts",func()bool{pids[id],_=e.containerIn(id);return pids[id]>0});var run coordinator.PlaceRun
+  read:=func()bool{return config.ReadJSON(filepath.Join(e.cfg.PlaceDir(id),"place.json"),&run)==nil};e.eventually(id+" run saved",read)
+  if started {e.startJobNamed(pids[id],run.JobName);e.eventually(id+" job starts",func()bool{return read()&&run.Started})};runs[id]=run
+  // Put a stale VM disk beside Docker too: it must not make Docker eligible.
+  path:=filepath.Join(home,"vms","runner-up-"+id,"disk.img");if err:=os.MkdirAll(filepath.Dir(path),0700);err!=nil{t.Fatal(err)}
+  data:=make([]byte,(8+i*16)<<20);rand.Read(data);if err:=os.WriteFile(path,data,0600);err!=nil{t.Fatal(err)}
+ }
+ return pids,runs,jobs
+}
+func probeReload(t *testing.T,e *e2e) {t.Helper();before:=len(e.lines(filepath.Join(e.dir,fmt.Sprintf("coordinator-%d.log",e.served))));e.save();e.eventually("setup reload applied",func()bool{lines:=e.lines(filepath.Join(e.dir,fmt.Sprintf("coordinator-%d.log",e.served)));if len(lines)<=before{return false};return strings.Contains(strings.Join(lines[before:],"\n"),"applied the changed setup")})}
+func probeClose(t *testing.T,e *e2e,pids map[string]int) {t.Helper();for _,pid:=range pids {if alive(pid){e.startJob(pid);e.endJob(pid)}};e.eventually("all places let go",func()bool{for id:=range pids{if e.heldBy(id).Runs(){return false}};return true});if code:=e.stop();code!=0{t.Fatalf("coordinator exit %d",code)}}
+
+func TestLocalProbeConfigOutput(t *testing.T) {
+ for _,line:=range []int{0,-1,14336,5120} {e,_:=probeSetup(t,0,config.ProviderTart);e.cfg.Machines[0].StopBelowFreeDiskMB=line;if err:=config.WriteJSON(e.config,e.cfg);err!=nil{t.Fatal(err)};cmd:=testrun.Command(t,runnerUp(t),"check-config","--config",e.config);cmd.Env=e.env;out,err:=cmd.CombinedOutput();t.Logf("$ runner-up check-config [stopBelowFreeDiskMB=%d]\n%s",line,out);wantOK:=line==0||line==5120;if (err==nil)!=wantOK {t.Fatalf("unexpected result: %v",err)}}
+}
+func TestLocalProbeLaunchCoverage(t *testing.T) {
+ for _,tc:=range []struct{name string;before,after int;provider,now string;stops bool}{
+  {"off by default",0,0,config.ProviderTart,config.ProviderTart,false},
+  {"opt in after launch",0,5120,config.ProviderTart,config.ProviderTart,false},
+  {"raise after launch",1000,5120,config.ProviderTart,config.ProviderTart,false},
+  {"lower after launch",5120,1000,config.ProviderTart,config.ProviderTart,false},
+  {"disable after launch",5120,0,config.ProviderTart,config.ProviderTart,false},
+  {"Tart changed to Docker",5120,5120,config.ProviderTart,config.ProviderDocker,true},
+  {"Docker changed to Tart",5120,5120,config.ProviderDocker,config.ProviderTart,false},
+ } {t.Run(tc.name,func(t *testing.T){
+  e,home:=probeSetup(t,tc.before,config.ProviderTart,tc.provider);pids,_,_:=probeLaunch(t,e,home,true)
+  e.cfg.Machines[0].StopBelowFreeDiskMB=tc.after;e.cfg.Machines[0].Places[1].Provider=tc.now
+  if tc.now==config.ProviderTart {e.cfg.Machines[0].Places[1].Image="ghcr.io/cirruslabs/macos-sequoia-base:latest"} else {e.cfg.Machines[0].Places[1].Image=""}
+  if tc.before!=tc.after||tc.provider!=tc.now {probeReload(t,e)}
+  probeMarker(t,e,"low",true)
+  if tc.stops {e.eventually("launch-time Tart stopped",func()bool{return len(e.saved().DiskStopped)==1});if alive(pids["box-2"])||!alive(pids["box-1"]){t.Fatal("wrong job stopped")}} else if tc.provider==config.ProviderDocker {e.eventually("covered Tart stopped, Docker spared",func()bool{return len(e.saved().DiskStopped)==1});if !alive(pids["box-2"])||alive(pids["box-1"]){t.Fatal("provider edit changed coverage")}} else {time.Sleep(11*time.Second);e.passes(2);if !alive(pids["box-1"])||!alive(pids["box-2"]){t.Fatal("line edit cost a running job")}}
+  t.Logf("launch line=%d current line=%d; provider %s -> %s; box-1 alive=%v box-2 alive=%v\n$ runner-up status\n%s",tc.before,tc.after,tc.provider,tc.now,alive(pids["box-1"]),alive(pids["box-2"]),e.status());probeClose(t,e,pids)
+ })}
+}
+
+func TestLocalProbeCleanupDebt(t *testing.T) {
+ e,home:=probeSetup(t,5120,config.ProviderTart,config.ProviderTart);pids,_,_:=probeLaunch(t,e,home,true)
+ probeMarker(t,e,"block-delete",true);probeMarker(t,e,"low",true)
+ e.eventually("largest retired with disk owed",func()bool{return len(e.saved().DiskStopped)==1&&!e.heldBy("box-2").Runs()})
+ e.cfg.Machines[0].Places=e.cfg.Machines[0].Places[:1];probeReload(t,e)
+ time.Sleep(11*time.Second);e.passes(2)
+ if !alive(pids["box-1"])||e.saved().DiskOwed["box"]==nil {t.Fatal("removing the place falsely reclaimed disk")}
+ t.Logf("removed stopped place while deletion failed; survivor alive=%v debt=%+v\n%s",alive(pids["box-1"]),e.saved().DiskOwed["box"],e.status())
+ probeMarker(t,e,"unread",true);time.Sleep(11*time.Second);e.passes(2)
+ if !alive(pids["box-1"])||e.saved().DiskOwed["box"]==nil {t.Fatal("failed inventory cleared debt")}
+ t.Logf("inventory unavailable: survivor still alive=%v debt retained=%v",alive(pids["box-1"]),e.saved().DiskOwed["box"]!=nil)
+ probeMarker(t,e,"unread",false);probeMarker(t,e,"block-delete",false)
+ e.eventually("retry deletes old disk",func()bool{_,err:=os.Stat(filepath.Join(home,"vms","runner-up-box-2"));return os.IsNotExist(err)})
+ e.eventually("inventory confirms disk gone",func()bool{return e.saved().DiskOwed["box"]==nil})
+ if !alive(pids["box-1"]) {t.Fatal("second stopped before post-reclamation reading")}
+ t.Logf("disk absent and inventory confirmed at %s; survivor alive=%v",time.Now().Format(time.RFC3339Nano),alive(pids["box-1"]))
+ e.eventually("subsequent low reading stops next job",func()bool{return len(e.saved().DiskStopped)==2})
+ t.Logf("after next low reading:\n%s",e.status());probeClose(t,e,pids)
+}
+func TestLocalProbeLastDiskWithLineDisabled(t *testing.T) {
+ e,home:=probeSetup(t,5120,config.ProviderTart);pids,_,_:=probeLaunch(t,e,home,true)
+ probeMarker(t,e,"block-delete",true);probeMarker(t,e,"low",true)
+ e.eventually("last job retired with cleanup debt",func()bool{return len(e.saved().DiskStopped)==1&&!e.heldBy("box-1").Runs()})
+ e.cfg.Machines[0].StopBelowFreeDiskMB=0;probeReload(t,e);probeMarker(t,e,"unread-free",true);probeMarker(t,e,"block-delete",false)
+ // No covered job remains: owed cleanup intentionally retries once a minute.
+ deadline:=time.Now().Add(80*time.Second)
+ for {_,err:=os.Stat(filepath.Join(home,"vms","runner-up-box-1"));if os.IsNotExist(err){break};if time.Now().After(deadline){t.Fatalf("last disk stranded\n%s",e.logs())};time.Sleep(100*time.Millisecond)}
+ t.Logf("last covered job ended; stop line disabled and free-disk reader failing: owed disk still deleted\n%s",e.status());probeClose(t,e,pids)
+}
+func TestLocalProbeWaitingRunner(t *testing.T) {
+ e,home:=probeSetup(t,5120,config.ProviderTart,config.ProviderTart);pids,_,_:=probeLaunch(t,e,home,false)
+ e.actions.mu.Lock();e.actions.containerUp=func()bool{return alive(pids["box-2"])};e.actions.mu.Unlock()
+ probeMarker(t,e,"low",true)
+ e.eventually("waiting largest removed",func()bool{return len(e.actions.read().removed)>0})
+ seen:=e.actions.read();if len(seen.up)==0||!seen.up[0] {t.Fatal("runner stopped before GitHub removal")}
+ e.eventually("largest gone",func()bool{return !e.heldBy("box-2").Runs()})
+ if len(e.saved().DiskStopped)!=0||!alive(pids["box-1"]){t.Fatal("waiting job marked lost or other runner stopped")}
+ t.Logf("local GitHub DELETE response observed while runner alive=%v; removed IDs=%v; lost jobs=%d\n%s",seen.up[0],seen.removed,len(e.saved().DiskStopped),e.status())
+ // Finish the remaining waiting runner using its normal job protocol.
+ probeClose(t,e,pids)
+}
+func TestLocalProbeRerunDuringCleanup(t *testing.T) {
+ e,home:=probeSetup(t,5120,config.ProviderTart,config.ProviderTart);pids,runs,jobs:=probeLaunch(t,e,home,true)
+ lost:=runs["box-2"];job:=jobs[lost.JobName];job.RepositoryName="tool";job.WorkflowRunID=5151
+ started:=func(runner string)scaleset.JobStarted{return scaleset.JobStarted{RunnerName:runner,JobMessageBase:jobMessage(job,scaleset.MessageTypeJobStarted)}}
+ e.actions.send(started(lost.RunnerName));e.eventually("actual workflow identity saved",func()bool{var r coordinator.PlaceRun;return config.ReadJSON(filepath.Join(e.cfg.PlaceDir("box-2"),"place.json"),&r)==nil&&r.WorkflowRunID==5151})
+ probeMarker(t,e,"delay-delete",true);t.Cleanup(func(){os.Remove(filepath.Join(e.dir,"delay-delete"))});probeMarker(t,e,"low",true)
+ e.eventually("largest stopped but cleanup still holds place",func()bool{var r coordinator.PlaceRun;return config.ReadJSON(filepath.Join(e.cfg.PlaceDir("box-2"),"place.json"),&r)==nil&&r.DiskStop!=nil})
+ if !e.heldBy("box-2").Runs(){t.Fatal("place did not remain held during cleanup")}
+ e.actions.send(started("runner-up-elsewhere-rerun"));e.passes(2)
+ probeMarker(t,e,"delay-delete",false)
+ e.eventually("stopped place retires",func()bool{return !e.heldBy("box-2").Runs()});e.passes(2)
+ if len(e.saved().DiskStopped)!=0 {t.Fatalf("rerun resurrected lost marker: %s",e.status())}
+ t.Logf("actual run octo-org/tool 5151 reran while stopped place held cleanup lock; after retirement no lost marker:\n%s",e.status());probeClose(t,e,pids)
+}
