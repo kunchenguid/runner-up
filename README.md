@@ -841,9 +841,13 @@ owner.
   the machine prints what each has written: on a Mac, the space the clone
   holds alone, without what it still shares with its image.
 - **One at a time.** The next job is stopped only if a reading taken after
-  the first one's disk is gone is still below the line. While the agent still
-  lists that disk, the coordinator has it clean the place again and stops no
-  other job.
+  the first one's disk is known gone is still below the line: the agent no
+  longer lists it, or a later job has started in a new VM in that place on
+  the same machine with the same provider. Until then, no other job is
+  stopped, and the coordinator retries cleanup unless a live run holds the
+  place there. Retries continue even after the last covered job ends or the
+  line is removed; with no covered job, they run about once a minute while
+  the machine does not [rest](#when-a-machine-is-down).
 - **The lost job** fails at GitHub, and runner-up does not rerun it. The
   coordinator logs `job stopped for free disk; run it again`, and `runner-up
   status` lists the job with the free disk, what it had written and, once
