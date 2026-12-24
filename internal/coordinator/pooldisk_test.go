@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -243,5 +244,41 @@ func TestPoolDiskIsReadWithoutAFloor(t *testing.T) {
 	disk.setMac(buildDiskMB)
 	h.later()
 	h.want(map[string]string{"mac-vm1": releaseBuild})
+	h.launcher.finish(t, "mac-vm1")
+}
+
+// Intent (README, "Borrowing a virtual Mac": "While waiting, it prints its
+// rank and why it waits"; "Free-disk floor", diskMB): a borrow waits for its
+// pool's need as a job does, and its waiting terminal names the free disk that
+// keeps it, until a reading shows room and it takes the place.
+func TestPoolDiskIsWhyABorrowWaits(t *testing.T) {
+	cfg := releaseMac(t.TempDir())
+	h := newHarness(t, cfg, newFakeLauncher(), map[string]*fakeSet{})
+	h.now = time.Now()
+	disk := macDisk(14336 + buildDiskMB - 1)
+	h.svc.DiskReader = disk.read
+	enqueueBorrow(t, cfg, borrowRequest{ID: "request-check", Label: "native check", Pool: "ru-mac-release-build", Minutes: 20, Queued: h.now})
+	h.svc.Place(context.Background())
+
+	var r borrowRequest
+	if err := config.ReadJSON(filepath.Join(borrowDir(cfg, "request-check"), "request.json"), &r); err != nil {
+		t.Fatal(err)
+	}
+	want := "mac-vm1: free disk 34815 MB at /Users/ci/.tart, under the floor 14336 MB + 20480 MB for this job"
+	if r.Position != 1 || r.Reason != want {
+		t.Fatalf("the borrow waits at rank %d for %q, want rank 1 for %q", r.Position, r.Reason, want)
+	}
+	if h.svc.runnerAlive("mac-vm1") || r.Place != "" {
+		t.Fatalf("the borrow holds place %q while the disk has no room for it", r.Place)
+	}
+
+	disk.setMac(14336 + buildDiskMB)
+	h.later()
+	if err := config.ReadJSON(filepath.Join(borrowDir(cfg, "request-check"), "granted.json"), &r); err != nil {
+		t.Fatal(err)
+	}
+	if !h.svc.runnerAlive("mac-vm1") || r.Place != "mac-vm1" {
+		t.Fatalf("the borrow holds place %q once the disk has room, want mac-vm1", r.Place)
+	}
 	h.launcher.finish(t, "mac-vm1")
 }

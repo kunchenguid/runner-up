@@ -245,7 +245,7 @@ func (s *Service) refreshBorrowsLocked() {
 			if p.Provider == config.ProviderTart && slices.Contains(p.Pools, j.Pool) {
 				if d := s.drainOf(p.ID); d != nil {
 					r.Reason = p.ID + ": drained for " + strconv.Quote(d.Label)
-				} else if busy, why := s.PlaceBusy(p); busy {
+				} else if busy, why := s.PlaceBusyFor(p, j.Pool); busy {
 					r.Reason = p.ID + ": " + string(why)
 				} else if pools, why := s.CheckedPools(p); !slices.Contains(pools, j.Pool) {
 					r.Reason = p.ID + ": " + why
