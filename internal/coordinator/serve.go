@@ -77,6 +77,7 @@ func Serve(ctx context.Context, cfg *config.Config, o ServeOptions) int {
 	svc.VmReader = ReadVMs
 	svc.MemReader = ReadMemory
 	svc.DiskReader = ReadDisk
+	svc.VMDiskReader = ReadVMDisks
 	svc.CheckReader = ReadCheck
 	svc.StatusReader = ReadGitHubStatus(http.DefaultClient, StatusURL)
 	// serving ends when ctx does, or to restart as a new version.

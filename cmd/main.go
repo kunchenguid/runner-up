@@ -61,6 +61,7 @@ On each machine (run by the coordinator):
   agent vms              list the macOS virtual machines running here
   agent memory           show the memory free here and what its places use
   agent disk             show the disk free where the places here write
+  agent vm-disks         show what each place's virtual machine here has written
   agent check            show the latest check result here
   agent record-check     run this machine's own check, from its timer, and
                          keep the result: -- PROGRAM [ARG...]
@@ -337,6 +338,9 @@ func status(cfg *config.Config, w io.Writer) int {
 			}
 			fmt.Fprintf(w, "waiting %s %s %q since %s\n", j.Repo, j.Pool, j.Name, j.QueueTime.Local().Format(time.RFC3339))
 		}
+		for _, d := range st.DiskStopped {
+			fmt.Fprintln(w, d.Line())
+		}
 		for _, a := range st.Acquired {
 			fmt.Fprintf(w, "starting %s %s %q in %s\n", a.Job.Repo, a.Job.Pool, a.Job.Name, a.Place)
 		}
@@ -456,6 +460,9 @@ func machineLine(m config.Machine) string {
 	}
 	if m.MinFreeDiskMB > 0 {
 		floor += fmt.Sprintf("; a place starts only while %d MB of disk is free", m.MinFreeDiskMB)
+	}
+	if m.StopBelowFreeDiskMB > 0 {
+		floor += fmt.Sprintf("; under %d MB, the job whose virtual machine wrote the most is stopped and its disk deleted", m.StopBelowFreeDiskMB)
 	}
 	if m.CheckMaxAgeSeconds > 0 {
 		floor += fmt.Sprintf("; its places take jobs while its check passes, from a result at most %d s old", m.CheckMaxAgeSeconds)

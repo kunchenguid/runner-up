@@ -664,7 +664,8 @@ and sizes that never fit a machine serving the pool, after its owner's room.
 A pool may also set `diskMB`, the free disk each of its jobs needs: see
 [Free-disk floor](#free-disk-floor). A machine
 may also keep a [free-memory floor](#free-memory-floor) for its owner, and a
-[free-disk floor](#free-disk-floor), and take jobs only while its own
+[free-disk floor](#free-disk-floor), stop a job under its
+[free-disk stop line](#free-disk-stop-line), and take jobs only while its own
 [check](#machine-check) passes. A pool may
 [serve only some repositories](#pools-for-some-repositories).
 
@@ -790,13 +791,15 @@ free disk >= minFreeDiskMB + what its running places reserve + the job's diskMB
 
 The floor and a pool's need hold only new starts: a job that has started
 keeps writing whatever the disk does next, including what other programs on
-the machine write. Set a pool's `diskMB` to what its job draws from the
+the machine write, unless the machine sets a
+[stop line](#free-disk-stop-line). Set a pool's `diskMB` to what its job draws from the
 machine's free disk, read while it runs, with room to spare, and the floor
 to what the machine's owner and the jobs without one need. A `diskMB` more
 than the machine can ever free keeps that pool's jobs waiting, and, while one
 is first in line, the machine's other jobs too. The coordinator reads the
 machine on the [free-memory floor's cadence](#free-memory-floor), and only
-while one of its places is free and the machine does not rest. A machine is
+while the machine does not rest and one of its places is free, or runs a job
+its stop line covers. A machine is
 read only when it sets a floor, one of its places serves a pool with
 `diskMB`, or a job running on it still holds the need it started with, and
 only on Linux and macOS: `check-config` rejects both settings on a Windows
@@ -816,6 +819,54 @@ and its release signing job and installer build, which draw about 12 GB and
 
 The two start together only while 46 GB is free. With 40 GB free, the first
 in line starts and the other waits for it to end.
+
+### Free-disk stop line
+
+A machine may also set `stopBelowFreeDiskMB`, a line under its
+`minFreeDiskMB`: once its free disk reads below the line, the coordinator
+stops one running job to save the machine. It costs that job's work, so it is
+off unless you set it. Without it, a job that writes more than expected fills
+the disk, which can fail every job on the machine and the programs of its
+owner.
+
+- **While a job the line covers runs**, the coordinator reads the machine's
+  free disk every 10 seconds, or at every pass of the coordinator when
+  `tickSeconds` is longer, even while all its places are busy.
+- **The job it stops** is the one whose virtual machine has written the most,
+  so stopping it gives the most space back. The agent then deletes that
+  machine with its disk, as after every job. `runner-up agent vm-disks` on
+  the machine prints what each has written: on a Mac, the space the clone
+  holds alone, without what it still shares with its image.
+- **One at a time.** The next job is stopped only if a reading taken after
+  the first one's disk is gone is still below the line.
+- **The lost job** fails at GitHub, and runner-up does not rerun it. The
+  coordinator logs `job stopped for free disk; run it again`, and `runner-up
+  status` lists the job with the free disk, what it had written and the
+  command that runs it again, such as `gh run rerun 39372831799 --failed
+  --repo octo-org/app`, until a runner starts it again or for `logKeepDays`.
+  GitHub takes a rerun once the whole workflow run has ended. A runner still
+  waiting for its job is removed from GitHub first, and its job waits in line
+  again.
+- **A job keeps the line it started under.** Setting or raising the line
+  affects only jobs that start later. Lowering or removing it spares running
+  jobs too.
+
+The line covers jobs in `tart` and `kvm` places, whose disks the agent can
+measure and delete. Jobs in other places and [borrows](#borrowing-a-virtual-mac)
+are never stopped for it. It does not stop other programs from filling the
+disk: when no covered job is left to stop, the coordinator logs that and stops
+nothing. A reading that fails, such as from an agent older than this setting,
+also stops nothing.
+
+`check-config` rejects a line that is not under `minFreeDiskMB`, and one on a
+machine with no `tart` or `kvm` place. Leave enough under the line for what
+jobs write in the 10 seconds between readings and while the machine is
+stopped. For example, a Mac that starts jobs only above 14 GB free, and stops
+one under 5 GB:
+
+```json
+{"name": "mac", "cores": 14, "memoryMB": 65536, "minFreeDiskMB": 14336, "stopBelowFreeDiskMB": 5120}
+```
 
 ### Machine check
 

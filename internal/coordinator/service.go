@@ -54,6 +54,9 @@ type SavedState struct {
 	// Finished is when GitHub said each runner's job finished, by runner
 	// name, for the runners still holding a place (finished.go).
 	Finished map[string]time.Time `json:"finished,omitempty"`
+	// DiskStopped are the jobs lost to a machine's stop line that have not
+	// run again, for runner-up status (diskstop.go).
+	DiskStopped []DiskStopped `json:"diskStopped,omitempty"`
 	// Memory is the latest free-memory reading of each machine with a
 	// floor, by name, for runner-up status (memfloor.go).
 	Memory map[string]MemoryReading `json:"memory,omitempty"`
@@ -80,8 +83,8 @@ type departedPlace struct {
 //     a runner that has not yet taken one
 //   - runners (runners.go, failedstart.go, finished.go): the runners it
 //     started, and what it still owes them and their places
-//   - machines (reach.go, vmlimit.go, memfloor.go, diskfloor.go, check.go,
-//     outage.go): which machines rest, which macOS VMs each Mac runs, the free
+//   - machines (reach.go, vmlimit.go, memfloor.go, diskfloor.go, diskstop.go,
+//     check.go, outage.go): which machines rest, which macOS VMs each Mac runs, the free
 //     memory and disk readings that gate placement, what each machine's check
 //     says, and GitHub's latest reported status
 //   - reads (reads.go, closedruns.go): what it read from GitHub's API for the
@@ -180,6 +183,7 @@ func NewService(cfg *config.Config, log *slog.Logger, launcher Launcher) (*Servi
 			}
 		}
 		maps.Copy(s.finished, st.Finished)
+		s.diskStopped = st.DiskStopped
 		log.Info("restored state", "waiting", len(s.waiting), "acquired", len(s.acquired), "unused", len(s.unused),
 			"resting", len(s.unreachable), "resting places", len(s.failedStarts))
 	case !errors.Is(err, os.ErrNotExist):
@@ -297,6 +301,7 @@ func (s *Service) Handle(target, pool string, msg *scaleset.RunnerScaleSetMessag
 		s.handBackLocked(target, pool, m.RunnerName, keys)
 		s.drainStartedLocked(target, pool, m)
 		s.noteWorkflowRunLocked(target, pool, m)
+		s.noteDiskStopRunLocked(target, m)
 		// An assigned job carries no queue time: it is in line from when the
 		// coordinator first saw it, or else from its assignment.
 		queued := m.QueueTime
@@ -361,7 +366,7 @@ func (s *Service) Handle(target, pool string, msg *scaleset.RunnerScaleSetMessag
 }
 
 func (s *Service) saveLocked() {
-	st := SavedState{Timings: s.timings, Unreachable: s.unreachable, FailedStarts: s.failedStarts, Finished: s.finished, Memory: s.Memory, Disk: s.Disk, Checks: s.Checks}
+	st := SavedState{Timings: s.timings, Unreachable: s.unreachable, FailedStarts: s.failedStarts, Finished: s.finished, DiskStopped: s.diskStopped, Memory: s.Memory, Disk: s.Disk, Checks: s.Checks}
 	if !s.Outage.At.IsZero() {
 		st.Outage = &s.Outage
 	}

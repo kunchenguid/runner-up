@@ -201,8 +201,14 @@ type Machine struct {
 	// free on every volume it checks (agent.Disk), beside the free disk its
 	// running jobs' pools and the new job's pool need (Pool.DiskMB). Places
 	// already running keep running and writing; the floor holds only new
-	// starts. Zero keeps no floor.
+	// starts (StopBelowFreeDiskMB may stop one). Zero keeps no floor.
 	MinFreeDiskMB int `json:"minFreeDiskMB,omitempty"`
+	// StopBelowFreeDiskMB, when set, is a line under MinFreeDiskMB: once the
+	// machine's free disk reads below it, the coordinator stops the job whose
+	// virtual machine has written the most there, and its disk is deleted.
+	// Only jobs that started while a line was set are stopped, by the lower
+	// of that line and this one. Zero stops nothing.
+	StopBelowFreeDiskMB int `json:"stopBelowFreeDiskMB,omitempty"`
 	// CheckMaxAgeSeconds, when set, has the coordinator read the result of
 	// the machine's own check (agent record-check) and hold its places back
 	// while the check fails. A result older than this counts as failed. Zero
@@ -529,6 +535,16 @@ func (c *Config) Validate() error {
 		if m.MinFreeDiskMB > 0 && m.OS == "windows" {
 			return fmt.Errorf("machine %q: minFreeDiskMB is read only on Linux and macOS machines", m.Name)
 		}
+		if m.StopBelowFreeDiskMB < 0 {
+			return fmt.Errorf("machine %q: stopBelowFreeDiskMB must not be negative", m.Name)
+		}
+		// A job started at the line would be stopped at once.
+		if m.StopBelowFreeDiskMB > 0 && m.StopBelowFreeDiskMB >= m.MinFreeDiskMB {
+			return fmt.Errorf("machine %q: stopBelowFreeDiskMB must be under its minFreeDiskMB, which keeps jobs from starting near the line", m.Name)
+		}
+		if m.StopBelowFreeDiskMB > 0 && !slices.ContainsFunc(m.Places, Place.VMDisk) {
+			return fmt.Errorf("machine %q: stopBelowFreeDiskMB stops only jobs in tart and kvm places, and it has none", m.Name)
+		}
 		if m.CheckMaxAgeSeconds < 0 {
 			return fmt.Errorf("machine %q: checkMaxAgeSeconds must not be negative", m.Name)
 		}
@@ -807,6 +823,10 @@ func (c *Config) PoolSize(label string) Share {
 	}
 	return Share{}
 }
+
+// VMDisk says whether the place runs its jobs in a virtual machine whose
+// disk the agent makes, measures and deletes.
+func (p Place) VMDisk() bool { return p.Provider == ProviderTart || p.Provider == ProviderKVM }
 
 // PoolDiskMB is the free disk every job in label needs, or zero.
 func (c *Config) PoolDiskMB(label string) int {

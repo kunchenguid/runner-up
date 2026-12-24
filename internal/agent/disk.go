@@ -9,7 +9,8 @@ import (
 )
 
 // Disk is a machine's free disk as its agent reads it. It is a reading,
-// not a size: see README.md, "Free-disk floor", for how it gates new starts.
+// not a size: see README.md, "Free-disk floor" and "Free-disk stop line", for
+// what the coordinator does by it.
 type Disk struct {
 	// FreeMB is the least space an ordinary process may still write among
 	// the volumes checked by diskFolders.
@@ -24,13 +25,24 @@ type Disk struct {
 func diskFolders(stateDir string) []string {
 	folders := []string{stateDir}
 	if runtime.GOOS == "darwin" {
-		if home := os.Getenv("TART_HOME"); home != "" {
+		if home := tartHome(); home != "" {
 			folders = append(folders, home)
-		} else if home, err := os.UserHomeDir(); err == nil {
-			folders = append(folders, filepath.Join(home, ".tart"))
 		}
 	}
 	return folders
+}
+
+// tartHome is the folder Tart keeps its machines in, or "" when this user
+// has no home folder.
+func tartHome() string {
+	if home := os.Getenv("TART_HOME"); home != "" {
+		return home
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".tart")
 }
 
 // readDisk reads the least free of the volumes holding folders, with

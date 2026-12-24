@@ -95,3 +95,45 @@ func TestPoolDiskConfigCLI(t *testing.T) {
 		})
 	}
 }
+
+// Intent (README, "Free-disk stop line"; VISION.md: a setup that silently
+// does less than it says is refused): check-config says what a stop line
+// does, and rejects one that could stop nothing, or that sits where a job
+// may start.
+func TestStopLineConfigCLI(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		provider    string
+		floor, line int
+		want        string
+	}{
+		{"negative", config.ProviderKVM, 14336, -1, "stopBelowFreeDiskMB must not be negative"},
+		{"no floor", config.ProviderKVM, 0, 5120, "stopBelowFreeDiskMB must be under its minFreeDiskMB"},
+		{"at the floor", config.ProviderKVM, 5120, 5120, "stopBelowFreeDiskMB must be under its minFreeDiskMB"},
+		{"no virtual machine", config.ProviderDocker, 14336, 5120, "stops only jobs in tart and kvm places"},
+		{"kvm", config.ProviderKVM, 14336, 5120, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newE2E(t)
+			m := &e.cfg.Machines[0]
+			m.MinFreeDiskMB, m.StopBelowFreeDiskMB, m.Places[0].Provider = tc.floor, tc.line, tc.provider
+			m.Places[0].Image = "/srv/runner-up/ubuntu-24.04.img"
+			if err := config.WriteJSON(e.config, e.cfg); err != nil {
+				t.Fatal(err)
+			}
+			cmd := testrun.Command(t, runnerUp(t), "check-config", "--config", e.config)
+			cmd.Env = e.env
+			out, err := cmd.CombinedOutput()
+			if (err == nil) != (tc.want == "") {
+				t.Fatalf("check-config: %v: %s; want rejection %q", err, out, tc.want)
+			}
+			want := tc.want
+			if want == "" {
+				want = "under 5120 MB, the job whose virtual machine wrote the most is stopped and its disk deleted"
+			}
+			if !strings.Contains(string(out), want) {
+				t.Fatalf("check-config says %s; want %q", out, want)
+			}
+		})
+	}
+}

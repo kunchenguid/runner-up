@@ -111,7 +111,7 @@ func providerFor(name string) (provider, error) {
 }
 
 // AgentCommands are the agent's commands, the ones AgentMain takes.
-var AgentCommands = []string{"probe", "vms", "memory", "disk", "check", "record-check", "run", "clean", "attach", "measure", "service-version", "update-service"}
+var AgentCommands = []string{"probe", "vms", "memory", "disk", "vm-disks", "check", "record-check", "run", "clean", "attach", "measure", "service-version", "update-service"}
 
 // AgentMain is `runner-up agent`.
 func AgentMain(args []string) int {
@@ -131,7 +131,7 @@ func AgentMain(args []string) int {
 	// Only run, attach, clean, measure and record-check take more than their
 	// name.
 	switch args[0] {
-	case "service-version", "update-service", "probe", "vms", "memory", "disk", "check":
+	case "service-version", "update-service", "probe", "vms", "memory", "disk", "vm-disks", "check":
 		fs := flag.NewFlagSet("agent "+args[0], flag.ContinueOnError)
 		if code, stop := cli.Parse(fs, args[1:], false); stop {
 			return code
@@ -188,13 +188,29 @@ func AgentMain(args []string) int {
 		return 0
 	case "disk":
 		// The disk free here, for the coordinator's placement headroom
-		// (README.md, "Free-disk floor").
+		// and stop line (README.md, "Free-disk floor").
 		d, err := readDisk(diskFolders(filepath.Join(config.DefaultStateDir(), "agent")), volumeFreeBytes)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return ExitFailed
 		}
 		b, _ := json.Marshal(d)
+		fmt.Println(string(b))
+		return 0
+	case "vm-disks":
+		// What the virtual machine of each place here has written. Apart from
+		// disk, which is read every few seconds: a Mac takes seconds to add
+		// this up for a disk of 90 GB.
+		files, err := vmDiskFiles(filepath.Join(config.DefaultStateDir(), "agent"))
+		var disks map[string]VMDisk
+		if err == nil {
+			disks, err = readVMDisks(files, writtenBytes, volumeFreeBytes)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return ExitFailed
+		}
+		b, _ := json.Marshal(disks)
 		fmt.Println(string(b))
 		return 0
 	case "check":

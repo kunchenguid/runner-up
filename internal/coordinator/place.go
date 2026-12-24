@@ -79,6 +79,10 @@ type PlaceRun struct {
 	// (check.go).
 	StopWhenCheckFails bool `json:"stopWhenCheckFails,omitempty"`
 	CheckStopped       bool `json:"checkStopped,omitempty"`
+	// StopBelowFreeDiskMB is its machine's line when the runner was launched,
+	// and DiskStop is set once the runner was stopped under it (diskstop.go).
+	StopBelowFreeDiskMB int       `json:"stopBelowFreeDiskMB,omitempty"`
+	DiskStop            *DiskStop `json:"diskStop,omitempty"`
 }
 
 // ProcLauncher is the real Launcher.
