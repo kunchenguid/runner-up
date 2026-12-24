@@ -1,0 +1,65 @@
+=== RUN   TestPoolDiskCoordinatorLive
+    e2e_test.go:335: runs the coordinator, place runners and agent as programs
+--- SKIP: TestPoolDiskCoordinatorLive (0.00s)
+=== RUN   TestPoolDiskConfigCLI
+=== RUN   TestPoolDiskConfigCLI/negative
+    e2e_test.go:335: runs the coordinator, place runners and agent as programs
+=== RUN   TestPoolDiskConfigCLI/windows
+    e2e_test.go:335: runs the coordinator, place runners and agent as programs
+=== RUN   TestPoolDiskConfigCLI/windows-none
+    e2e_test.go:335: runs the coordinator, place runners and agent as programs
+=== RUN   TestPoolDiskConfigCLI/unix
+    e2e_test.go:335: runs the coordinator, place runners and agent as programs
+--- PASS: TestPoolDiskConfigCLI (0.00s)
+    --- SKIP: TestPoolDiskConfigCLI/negative (0.00s)
+    --- SKIP: TestPoolDiskConfigCLI/windows (0.00s)
+    --- SKIP: TestPoolDiskConfigCLI/windows-none (0.00s)
+    --- SKIP: TestPoolDiskConfigCLI/unix (0.00s)
+=== RUN   TestPoolDiskCoordinatorLivePairReservation
+    e2e_test.go:335: runs the coordinator, place runners and agent as programs
+--- SKIP: TestPoolDiskCoordinatorLivePairReservation (0.00s)
+=== RUN   TestPoolDiskCoordinatorLiveDroppedNeeds
+=== RUN   TestPoolDiskCoordinatorLiveDroppedNeeds/departed=false
+    e2e_test.go:335: runs the coordinator, place runners and agent as programs
+=== RUN   TestPoolDiskCoordinatorLiveDroppedNeeds/departed=true
+    e2e_test.go:335: runs the coordinator, place runners and agent as programs
+--- PASS: TestPoolDiskCoordinatorLiveDroppedNeeds (0.00s)
+    --- SKIP: TestPoolDiskCoordinatorLiveDroppedNeeds/departed=false (0.00s)
+    --- SKIP: TestPoolDiskCoordinatorLiveDroppedNeeds/departed=true (0.00s)
+=== RUN   TestPoolDiskCoordinatorLiveQueueGuard
+    e2e_test.go:335: runs the coordinator, place runners and agent as programs
+--- SKIP: TestPoolDiskCoordinatorLiveQueueGuard (0.00s)
+=== RUN   TestPoolDiskBorrowCLILiveReasonAndRecovery
+    e2e_test.go:335: runs the coordinator, place runners and agent as programs
+--- SKIP: TestPoolDiskBorrowCLILiveReasonAndRecovery (0.00s)
+=== RUN   TestStatusSaysEachPlaceAndJobInOneLine
+--- PASS: TestStatusSaysEachPlaceAndJobInOneLine (0.15s)
+=== RUN   TestStatusSaysAPlaceWaitsUnderTheFreeMemoryFloor
+--- PASS: TestStatusSaysAPlaceWaitsUnderTheFreeMemoryFloor (0.05s)
+=== RUN   TestStatusSaysAPlaceWaitsUnderTheFreeDiskFloor
+--- PASS: TestStatusSaysAPlaceWaitsUnderTheFreeDiskFloor (0.00s)
+=== RUN   TestStatusSaysAPlaceWaitsForItsPoolsFreeDisk
+--- PASS: TestStatusSaysAPlaceWaitsForItsPoolsFreeDisk (0.00s)
+PASS
+ok  	github.com/kunchenguid/runner-up/cmd	0.394s
+=== RUN   TestPoolDiskHoldsTheReleasePairUntilTheDiskHasRoom
+--- PASS: TestPoolDiskHoldsTheReleasePairUntilTheDiskHasRoom (0.17s)
+=== RUN   TestPoolDiskCountsJobsStartedOnTheSameReading
+--- PASS: TestPoolDiskCountsJobsStartedOnTheSameReading (0.27s)
+=== RUN   TestPoolDiskNeedIsHeldThroughARestart
+--- PASS: TestPoolDiskNeedIsHeldThroughARestart (0.13s)
+=== RUN   TestPoolDiskNeedIsHeldAfterTheSetupDropsEveryNeed
+--- PASS: TestPoolDiskNeedIsHeldAfterTheSetupDropsEveryNeed (0.26s)
+=== RUN   TestPoolDiskIsReadWithoutAFloor
+--- PASS: TestPoolDiskIsReadWithoutAFloor (0.21s)
+=== RUN   TestPoolDiskIsWhyABorrowWaits
+--- PASS: TestPoolDiskIsWhyABorrowWaits (0.29s)
+PASS
+ok  	github.com/kunchenguid/runner-up/internal/coordinator	1.586s
+=== RUN   TestPlanNeverGivesAMachineMoreDiskThanItsHeadroom
+    disk_test.go:92: 262440 cases
+--- PASS: TestPlanNeverGivesAMachineMoreDiskThanItsHeadroom (0.42s)
+=== RUN   TestAJobWaitingForDiskKeepsItsRoom
+--- PASS: TestAJobWaitingForDiskKeepsItsRoom (0.00s)
+PASS
+ok  	github.com/kunchenguid/runner-up/internal/plan	0.607s

@@ -1,0 +1,228 @@
+=== RUN   TestPoolDiskCoordinatorLivePairReservation
+    pooldisk_live_e2e_test.go:70: $ runner-up agent disk
+        {"freeMB":37628,"path":"{run-worktree}/.test-tmp/TestPoolDiskCoordinatorLivePairReservation1712359123/001/machine/runner-up/agent"}
+    pooldisk_live_e2e_test.go:92: Measured free=37628 MB; each job needs=25085 MB. Only first acquired: [91001]
+        $ runner-up status
+        place box-1 on box (docker, 2 cores, 4096 MB) busy (job): octo-org/app "disk job 91001" running
+        place box-2 on box (docker, 2 cores, 4096 MB) busy (free disk 37618 MB at {run-worktree}/.test-tmp/TestPoolDiskCoordinatorLivePairReservation1712359123/001/machine/runner-up/agent, under the floor 1 MB + 25085 MB its places reserve + 25085 MB for this job)
+        waiting octo-org/app ru-second "disk job 91002" since 2026-12-23T17:00:39-08:00
+        starting octo-org/app ru-linux "disk job 91001" in box-1
+    pooldisk_live_e2e_test.go:109: After pool diskMB=0 and coordinator restart, original claim remains: 25085 MB
+        $ runner-up status
+        place box-1 on box (docker, 2 cores, 4096 MB) busy (job): octo-org/app "disk job 91001" running
+        place box-2 on box (docker, 2 cores, 4096 MB) busy (free disk 37614 MB at {run-worktree}/.test-tmp/TestPoolDiskCoordinatorLivePairReservation1712359123/001/machine/runner-up/agent, under the floor 1 MB + 25085 MB its places reserve + 25085 MB for this job)
+        waiting octo-org/app ru-second "disk job 91002" since 2026-12-23T17:00:39-08:00
+        starting octo-org/app ru-linux "disk job 91001" in box-1
+    pooldisk_live_e2e_test.go:118: after 30 seconds: second job releases its place
+        --- coordinator-1.log
+        time=2026-12-23T17:00:39.770-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=2 machines=1 places=2
+        time=2026-12-23T17:00:39.774-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-second scaleSetId=7
+        time=2026-12-23T17:00:39.774-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-linux scaleSetId=8
+        time=2026-12-23T17:00:39.775-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-second job="disk job 91002" request=91002 assigned=false queued=2026-12-23T17:00:39-08:00
+        time=2026-12-23T17:00:39.776-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job="disk job 91001" request=91001 assigned=false queued=2026-12-23T16:00:39-08:00
+        time=2026-12-23T17:00:39.829-08:00 level=INFO msg=placed place=box-1 machine=box repo=octo-org/app pool=ru-linux job="disk job 91001" request=91001 runner=runner-up-box-1-1798074039 waited=1h0m0s
+        time=2026-12-23T17:00:43.025-08:00 level=INFO msg="applied the changed setup" pools=~ru-linux
+        time=2026-12-23T17:00:43.803-08:00 level=INFO msg="runner-up stopping; running jobs carry on"
+        time=2026-12-23T17:00:43.803-08:00 level=INFO msg="scale set session closed" target=octo-org/app pool=ru-linux scaleSetId=8
+        time=2026-12-23T17:00:43.804-08:00 level=INFO msg="scale set session closed" target=octo-org/app pool=ru-second scaleSetId=7
+        time=2026-12-23T17:00:43.804-08:00 level=INFO msg="scale set listeners stopped"
+        --- coordinator-2.log
+        time=2026-12-23T17:00:43.827-08:00 level=INFO msg="restored state" waiting=1 acquired=1 unused=0 resting=0 "resting places"=0
+        time=2026-12-23T17:00:43.857-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=2 machines=1 places=2
+        time=2026-12-23T17:00:43.859-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-linux scaleSetId=8
+        time=2026-12-23T17:00:43.859-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-second scaleSetId=7
+        time=2026-12-23T17:00:45.866-08:00 level=INFO msg=placed place=box-2 machine=box repo=octo-org/app pool=ru-second job="disk job 91002" request=91002 runner=runner-up-box-2-1798074045 waited=6s
+        time=2026-12-23T17:00:46.126-08:00 level=INFO msg="place finished" place=box-2 exit=0
+        --- box-1-20261224T010039Z.log
+        time=2026-12-23T17:00:39.846-08:00 level=INFO msg="agent started" place=box-1 machine=box provider=docker pool=ru-linux
+        runner-up agent: making place box-1 with docker (2 cores, 4096 MB)
+        √ Connected to GitHub
+        Listening for Jobs
+        Running job: build
+        time=2026-12-23T17:00:40.193-08:00 level=INFO msg="job reached the runner" place=box-1 job=build
+        Job build completed with result: Succeeded
+        runner-up agent: place box-1 finished
+        time=2026-12-23T17:00:44.945-08:00 level=INFO msg="agent ended" place=box-1 exit=0 job=true
+        --- box-2-20261224T010045Z.log
+        time=2026-12-23T17:00:45.882-08:00 level=INFO msg="agent started" place=box-2 machine=box provider=docker pool=ru-second
+        runner-up agent: making place box-2 with docker (2 cores, 4096 MB)
+        √ Connected to GitHub
+        Listening for Jobs
+        Running job: build
+        time=2026-12-23T17:00:46.102-08:00 level=INFO msg="job reached the runner" place=box-2 job=build
+        Job build completed with result: Succeeded
+        runner-up agent: place box-2 finished
+        time=2026-12-23T17:00:46.119-08:00 level=INFO msg="agent ended" place=box-2 exit=0 job=true
+        --- ssh.log
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'clean' '--provider' 'docker' '--place' 'box-2'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'clean' '--provider' 'docker' '--place' 'box-1'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'disk'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'run' '--provider' 'docker' '--place' 'box-1' '--cores' '2' '--memory' '4096' '--boot-timeout' '300'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'clean' '--provider' 'docker' '--place' 'box-2'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'disk'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'run' '--provider' 'docker' '--place' 'box-2' '--cores' '2' '--memory' '4096' '--boot-timeout' '300'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'disk'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'disk'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'disk'
+        --- docker.log
+        rm -f runner-up-box-1
+        rm -f runner-up-box-2
+        rm -f runner-up-box-1
+        run --rm -i --name runner-up-box-1 --label runner-up.place=box-1 --cpus 2 --memory 4096m -v {run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a:/opt/runner-up/runner-up:ro -v {run-worktree}/.test-tmp/TestPoolDiskCoordinatorLivePairReservation1712359123/001/machine/runner-up/agent/places/box-1/fork-guard.sh:/opt/runner-up/fork-guard.sh:ro -e ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/runner-up/fork-guard.sh -e RUNNER_UP_CORES=2 -e RUNNER_UP_MEMORY_MB=4096 --entrypoint /bin/sh ghcr.io/actions/actions-runner:2.338.1 -c read -r ACTIONS_RUNNER_INPUT_JITCONFIG && export ACTIONS_RUNNER_INPUT_JITCONFIG && exec "$@" runner-up ~/run.sh
+        rm -f runner-up-box-2
+        rm -f runner-up-box-1
+        rm -f runner-up-box-2
+        run --rm -i --name runner-up-box-2 --label runner-up.place=box-2 --cpus 2 --memory 4096m -v {run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a:/opt/runner-up/runner-up:ro -v {run-worktree}/.test-tmp/TestPoolDiskCoordinatorLivePairReservation1712359123/001/machine/runner-up/agent/places/box-2/fork-guard.sh:/opt/runner-up/fork-guard.sh:ro -e ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/runner-up/fork-guard.sh -e RUNNER_UP_CORES=2 -e RUNNER_UP_MEMORY_MB=4096 --entrypoint /bin/sh ghcr.io/actions/actions-runner:2.338.1 -c read -r ACTIONS_RUNNER_INPUT_JITCONFIG && export ACTIONS_RUNNER_INPUT_JITCONFIG && exec "$@" runner-up ~/run.sh
+        rm -f runner-up-box-2
+--- FAIL: TestPoolDiskCoordinatorLivePairReservation (37.56s)
+=== RUN   TestPoolDiskCoordinatorLiveDroppedNeeds
+=== RUN   TestPoolDiskCoordinatorLiveDroppedNeeds/departed=false
+    pooldisk_live_e2e_test.go:155: $ runner-up agent disk
+        {"freeMB":0,"path":"/dev"}
+    pooldisk_live_e2e_test.go:172: All pools now need zero, no floor, departed=false; /dev has zero free MB, running job still claims 1 MB.
+        $ runner-up status
+        place box-1 on box (docker, 2 cores, 4096 MB) busy (job): octo-org/app "disk job 92001" running
+        place box-2 on box (docker, 2 cores, 4096 MB) busy (free disk 0 MB at /dev, under 1 MB its places reserve)
+        waiting octo-org/app ru-second "disk job 92002" since 2026-12-23T17:01:18-08:00
+        starting octo-org/app ru-linux "disk job 92001" in box-1
+    pooldisk_live_e2e_test.go:182: After first completion: acquired=[92001 92002]; disk readings discarded, both jobs finished.
+        --- coordinator-1.log
+        time=2026-12-23T17:01:16.299-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=2 machines=1 places=2
+        time=2026-12-23T17:01:16.300-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-linux scaleSetId=8
+        time=2026-12-23T17:01:16.301-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-second scaleSetId=7
+        time=2026-12-23T17:01:16.302-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job="disk job 92001" request=92001 assigned=false queued=2026-12-23T16:01:16-08:00
+        time=2026-12-23T17:01:16.348-08:00 level=INFO msg=placed place=box-1 machine=box repo=octo-org/app pool=ru-linux job="disk job 92001" request=92001 runner=runner-up-box-1-1798074076 waited=1h0m0s
+        time=2026-12-23T17:01:18.052-08:00 level=INFO msg="applied the changed setup" pools=~ru-linux
+        time=2026-12-23T17:01:18.307-08:00 level=INFO msg="runner-up stopping; running jobs carry on"
+        time=2026-12-23T17:01:18.307-08:00 level=INFO msg="scale set session closed" target=octo-org/app pool=ru-linux scaleSetId=8
+        time=2026-12-23T17:01:18.307-08:00 level=INFO msg="scale set session closed" target=octo-org/app pool=ru-second scaleSetId=7
+        time=2026-12-23T17:01:18.307-08:00 level=INFO msg="scale set listeners stopped"
+        --- coordinator-2.log
+        time=2026-12-23T17:01:18.385-08:00 level=INFO msg="restored state" waiting=0 acquired=1 unused=0 resting=0 "resting places"=0
+        time=2026-12-23T17:01:18.435-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=2 machines=1 places=2
+        time=2026-12-23T17:01:18.436-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-linux scaleSetId=8
+        time=2026-12-23T17:01:18.436-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-second scaleSetId=7
+        time=2026-12-23T17:01:18.538-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-second job="disk job 92002" request=92002 assigned=false queued=2026-12-23T17:01:18-08:00
+        time=2026-12-23T17:01:21.448-08:00 level=INFO msg=placed place=box-2 machine=box repo=octo-org/app pool=ru-second job="disk job 92002" request=92002 runner=runner-up-box-2-1798074081 waited=3s
+        time=2026-12-23T17:01:21.726-08:00 level=INFO msg="place finished" place=box-2 exit=0
+        time=2026-12-23T17:01:21.766-08:00 level=INFO msg="runner-up stopping; running jobs carry on"
+        time=2026-12-23T17:01:21.767-08:00 level=INFO msg="scale set session closed" target=octo-org/app pool=ru-second scaleSetId=7
+        time=2026-12-23T17:01:21.767-08:00 level=INFO msg="scale set session closed" target=octo-org/app pool=ru-linux scaleSetId=8
+        time=2026-12-23T17:01:21.767-08:00 level=INFO msg="scale set listeners stopped"
+        --- box-1-20261224T010116Z.log
+        time=2026-12-23T17:01:16.370-08:00 level=INFO msg="agent started" place=box-1 machine=box provider=docker pool=ru-linux
+        runner-up agent: making place box-1 with docker (2 cores, 4096 MB)
+        √ Connected to GitHub
+        Listening for Jobs
+        Running job: build
+        time=2026-12-23T17:01:16.687-08:00 level=INFO msg="job reached the runner" place=box-1 job=build
+        Job build completed with result: Succeeded
+        runner-up agent: place box-1 finished
+        time=2026-12-23T17:01:20.657-08:00 level=INFO msg="agent ended" place=box-1 exit=0 job=true
+        --- box-2-20261224T010121Z.log
+        time=2026-12-23T17:01:21.463-08:00 level=INFO msg="agent started" place=box-2 machine=box provider=docker pool=ru-second
+        runner-up agent: making place box-2 with docker (2 cores, 4096 MB)
+        √ Connected to GitHub
+        Listening for Jobs
+        Running job: build
+        time=2026-12-23T17:01:21.706-08:00 level=INFO msg="job reached the runner" place=box-2 job=build
+        Job build completed with result: Succeeded
+        runner-up agent: place box-2 finished
+        time=2026-12-23T17:01:21.725-08:00 level=INFO msg="agent ended" place=box-2 exit=0 job=true
+        --- ssh.log
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'clean' '--provider' 'docker' '--place' 'box-1'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'clean' '--provider' 'docker' '--place' 'box-2'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'disk'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'run' '--provider' 'docker' '--place' 'box-1' '--cores' '2' '--memory' '4096' '--boot-timeout' '300'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'clean' '--provider' 'docker' '--place' 'box-2'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'disk'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'run' '--provider' 'docker' '--place' 'box-2' '--cores' '2' '--memory' '4096' '--boot-timeout' '300'
+        --- docker.log
+        rm -f runner-up-box-2
+        rm -f runner-up-box-1
+        rm -f runner-up-box-1
+        run --rm -i --name runner-up-box-1 --label runner-up.place=box-1 --cpus 2 --memory 4096m -v {run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a:/opt/runner-up/runner-up:ro -v {run-worktree}/.test-tmp/TestPoolDiskCoordinatorLiveDroppedNeedsdeparted=false425762428/001/machine/runner-up/agent/places/box-1/fork-guard.sh:/opt/runner-up/fork-guard.sh:ro -e ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/runner-up/fork-guard.sh -e RUNNER_UP_CORES=2 -e RUNNER_UP_MEMORY_MB=4096 --entrypoint /bin/sh ghcr.io/actions/actions-runner:2.338.1 -c read -r ACTIONS_RUNNER_INPUT_JITCONFIG && export ACTIONS_RUNNER_INPUT_JITCONFIG && exec "$@" runner-up ~/run.sh
+        rm -f runner-up-box-2
+        rm -f runner-up-box-1
+        rm -f runner-up-box-2
+        run --rm -i --name runner-up-box-2 --label runner-up.place=box-2 --cpus 2 --memory 4096m -v {run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a:/opt/runner-up/runner-up:ro -v {run-worktree}/.test-tmp/TestPoolDiskCoordinatorLiveDroppedNeedsdeparted=false425762428/001/machine/runner-up/agent/places/box-2/fork-guard.sh:/opt/runner-up/fork-guard.sh:ro -e ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/runner-up/fork-guard.sh -e RUNNER_UP_CORES=2 -e RUNNER_UP_MEMORY_MB=4096 --entrypoint /bin/sh ghcr.io/actions/actions-runner:2.338.1 -c read -r ACTIONS_RUNNER_INPUT_JITCONFIG && export ACTIONS_RUNNER_INPUT_JITCONFIG && exec "$@" runner-up ~/run.sh
+        rm -f runner-up-box-2
+=== RUN   TestPoolDiskCoordinatorLiveDroppedNeeds/departed=true
+    pooldisk_live_e2e_test.go:149: {run-worktree}/.test-tmp/TestPoolDiskCoordinatorLiveDroppedNeedsdeparted=true591992934/001/config.json: pool "ru-linux": no place serves it
+--- FAIL: TestPoolDiskCoordinatorLiveDroppedNeeds (6.48s)
+    --- PASS: TestPoolDiskCoordinatorLiveDroppedNeeds/departed=false (5.80s)
+    --- FAIL: TestPoolDiskCoordinatorLiveDroppedNeeds/departed=true (0.68s)
+=== RUN   TestPoolDiskCoordinatorLiveQueueGuard
+    pooldisk_live_e2e_test.go:202: Highest-ranked job needs 1125899906842624 MB, later job needs zero; neither acquired.
+        $ runner-up status
+        place box-1 on box (docker, 2 cores, 4096 MB) busy (free disk 37215 MB at {run-worktree}/.test-tmp/TestPoolDiskCoordinatorLiveQueueGuard1694827162/001/machine/runner-up/agent, under 1125899906842624 MB for this job)
+        place box-2 on box (docker, 2 cores, 4096 MB) free
+        waiting octo-org/app ru-linux "disk job 93001" since 2026-12-23T16:01:22-08:00
+        waiting octo-org/app ru-second "disk job 93002" since 2026-12-23T17:01:22-08:00
+    pooldisk_live_e2e_test.go:211: after 30 seconds: both jobs finish
+        --- coordinator-1.log
+        time=2026-12-23T17:01:22.789-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=2 machines=1 places=2
+        time=2026-12-23T17:01:22.791-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-23T17:01:22.791-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-second scaleSetId=8
+        time=2026-12-23T17:01:22.792-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job="disk job 93001" request=93001 assigned=false queued=2026-12-23T16:01:22-08:00
+        time=2026-12-23T17:01:22.792-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-second job="disk job 93002" request=93002 assigned=false queued=2026-12-23T17:01:22-08:00
+        time=2026-12-23T17:01:26.042-08:00 level=INFO msg="applied the changed setup" pools=~ru-linux
+        time=2026-12-23T17:01:26.049-08:00 level=INFO msg=placed place=box-1 machine=box repo=octo-org/app pool=ru-linux job="disk job 93001" request=93001 runner=runner-up-box-1-1798074086 waited=1h0m3s
+        time=2026-12-23T17:01:26.055-08:00 level=INFO msg=placed place=box-2 machine=box repo=octo-org/app pool=ru-second job="disk job 93002" request=93002 runner=runner-up-box-2-1798074086 waited=3s
+        time=2026-12-23T17:01:26.351-08:00 level=INFO msg="place finished" place=box-1 exit=0
+        time=2026-12-23T17:01:26.356-08:00 level=INFO msg="place finished" place=box-2 exit=0
+        --- box-1-20261224T010126Z.log
+        time=2026-12-23T17:01:26.063-08:00 level=INFO msg="agent started" place=box-1 machine=box provider=docker pool=ru-linux
+        runner-up agent: making place box-1 with docker (2 cores, 4096 MB)
+        √ Connected to GitHub
+        Listening for Jobs
+        Running job: build
+        time=2026-12-23T17:01:26.331-08:00 level=INFO msg="job reached the runner" place=box-1 job=build
+        Job build completed with result: Succeeded
+        runner-up agent: place box-1 finished
+        time=2026-12-23T17:01:26.349-08:00 level=INFO msg="agent ended" place=box-1 exit=0 job=true
+        --- box-2-20261224T010126Z.log
+        time=2026-12-23T17:01:26.068-08:00 level=INFO msg="agent started" place=box-2 machine=box provider=docker pool=ru-second
+        runner-up agent: making place box-2 with docker (2 cores, 4096 MB)
+        √ Connected to GitHub
+        Listening for Jobs
+        Running job: build
+        time=2026-12-23T17:01:26.336-08:00 level=INFO msg="job reached the runner" place=box-2 job=build
+        Job build completed with result: Succeeded
+        runner-up agent: place box-2 finished
+        time=2026-12-23T17:01:26.355-08:00 level=INFO msg="agent ended" place=box-2 exit=0 job=true
+        --- ssh.log
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'clean' '--provider' 'docker' '--place' 'box-1'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'clean' '--provider' 'docker' '--place' 'box-2'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'disk'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'run' '--provider' 'docker' '--place' 'box-1' '--cores' '2' '--memory' '4096' '--boot-timeout' '300'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'run' '--provider' 'docker' '--place' 'box-2' '--cores' '2' '--memory' '4096' '--boot-timeout' '300'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'disk'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'disk'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a' 'agent' 'disk'
+        --- docker.log
+        rm -f runner-up-box-1
+        rm -f runner-up-box-2
+        rm -f runner-up-box-1
+        rm -f runner-up-box-2
+        run --rm -i --name runner-up-box-1 --label runner-up.place=box-1 --cpus 2 --memory 4096m -v {run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a:/opt/runner-up/runner-up:ro -v {run-worktree}/.test-tmp/TestPoolDiskCoordinatorLiveQueueGuard1694827162/001/machine/runner-up/agent/places/box-1/fork-guard.sh:/opt/runner-up/fork-guard.sh:ro -e ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/runner-up/fork-guard.sh -e RUNNER_UP_CORES=2 -e RUNNER_UP_MEMORY_MB=4096 --entrypoint /bin/sh ghcr.io/actions/actions-runner:2.338.1 -c read -r ACTIONS_RUNNER_INPUT_JITCONFIG && export ACTIONS_RUNNER_INPUT_JITCONFIG && exec "$@" runner-up ~/run.sh
+        run --rm -i --name runner-up-box-2 --label runner-up.place=box-2 --cpus 2 --memory 4096m -v {run-worktree}/.test-tmp/runner-up-test-2446155481/runner-up-a:/opt/runner-up/runner-up:ro -v {run-worktree}/.test-tmp/TestPoolDiskCoordinatorLiveQueueGuard1694827162/001/machine/runner-up/agent/places/box-2/fork-guard.sh:/opt/runner-up/fork-guard.sh:ro -e ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/runner-up/fork-guard.sh -e RUNNER_UP_CORES=2 -e RUNNER_UP_MEMORY_MB=4096 --entrypoint /bin/sh ghcr.io/actions/actions-runner:2.338.1 -c read -r ACTIONS_RUNNER_INPUT_JITCONFIG && export ACTIONS_RUNNER_INPUT_JITCONFIG && exec "$@" runner-up ~/run.sh
+        rm -f runner-up-box-1
+        rm -f runner-up-box-2
+--- FAIL: TestPoolDiskCoordinatorLiveQueueGuard (33.69s)
+=== RUN   TestPoolDiskBorrowCLILiveReasonAndRecovery
+    pooldisk_live_e2e_test.go:238: after 30 seconds: borrow explains its actual pool disk need
+        --- coordinator-1.log
+        time=2026-12-23T17:01:56.562-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=1 machines=1 places=1
+        time=2026-12-23T17:01:56.565-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-linux scaleSetId=7
+        --- ssh.log
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/TestPoolDiskBorrowCLILiveReasonAndRecovery3083674442/001/bin/borrow-agent' 'agent' 'clean' '--provider' 'tart' '--place' 'box-1'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/TestPoolDiskBorrowCLILiveReasonAndRecovery3083674442/001/bin/borrow-agent' 'agent' 'vms'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/TestPoolDiskBorrowCLILiveReasonAndRecovery3083674442/001/bin/borrow-agent' 'agent' 'disk'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/TestPoolDiskBorrowCLILiveReasonAndRecovery3083674442/001/bin/borrow-agent' 'agent' 'disk'
+        -T -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10 ci@box '{run-worktree}/.test-tmp/TestPoolDiskBorrowCLILiveReasonAndRecovery3083674442/001/bin/borrow-agent' 'agent' 'disk'
+        --- docker.log
+--- FAIL: TestPoolDiskBorrowCLILiveReasonAndRecovery (30.25s)
+FAIL
+FAIL	github.com/kunchenguid/runner-up/cmd	108.231s
+FAIL
