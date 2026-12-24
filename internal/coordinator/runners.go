@@ -22,9 +22,9 @@ import (
 // places, beyond what each place's lock and place.json say.
 type runners struct {
 	// unused are runners that ended before a job reached them, and runners a
-	// failed check stopped before GitHub removed them (CheckStopped), by
-	// unusedKey: each is still registered with its scale set until Tidy
-	// removes it.
+	// failed check or a stop line stopped before GitHub removed them
+	// (CheckStopped, DiskStop), by unusedKey: each is still registered with
+	// its scale set until Tidy removes it.
 	unused map[string]PlaceRun
 	// givenUp are the runners the coordinator gave up on that GitHub has
 	// answered for, by name (giveUp): true once GitHub removed the runner and
@@ -40,8 +40,8 @@ type runners struct {
 	// name (finished.go).
 	finished map[string]time.Time
 	// stopping are the runners whose place the coordinator stopped because
-	// they outlived their finished job (finished.go) or their machine's check
-	// failed (check.go), by name.
+	// they outlived their finished job (finished.go), their machine's check
+	// failed (check.go) or its disk ran low (diskstop.go), by name.
 	stopping map[string]bool
 	// wasted is when each place was last logged free beside a job that fits
 	// it (noteWasteLocked).
@@ -53,6 +53,9 @@ type runners struct {
 	// held are the places that take no new job, by id, and why: account
 	// places while their machine's service updates (update.go).
 	held map[string]string
+	// diskStopped are the jobs lost to a machine's stop line that have not
+	// run again, oldest first (diskstop.go).
+	diskStopped []DiskStopped
 }
 
 func newRunners() runners {
@@ -125,6 +128,7 @@ func (s *Service) Tidy(ctx context.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	keep := s.now().Add(-time.Duration(s.Cfg.LogKeepDays) * 24 * time.Hour)
+	s.forgetDiskStopsLocked(keep)
 	pruneLogs(s.Cfg.LogsDir(), keep)
 	pruneLogs(usageDir(s.Cfg), keep)
 }
@@ -156,7 +160,7 @@ func (s *Service) removeUnused(ctx context.Context, unused []removal) (removed [
 	for _, r := range unused {
 		err := r.set.RemoveRunner(ctx, int64(r.run.RunnerID))
 		r.done()
-		if errors.Is(err, scaleset.JobStillRunningError) && r.run.CheckStopped {
+		if errors.Is(err, scaleset.JobStillRunningError) && (r.run.CheckStopped || r.run.DiskStop != nil) {
 			// Its job was stopped on purpose: GitHub lets go once it gives up
 			// on the runner.
 			continue
@@ -201,6 +205,9 @@ type idleRunner struct {
 	// once its job has started, cannot be asked because set is nil
 	// (endCheckFailed).
 	stopBusy bool
+	// unasked says why a started job is stopped without asking GitHub first,
+	// when that is not for want of a session.
+	unasked string
 }
 
 // giveUpAnswer is what came of giving up on an idle runner: whether that is
@@ -336,11 +343,11 @@ func (s *Service) giveUpOne(ctx context.Context, r idleRunner) giveUpAnswer {
 	}
 	switch {
 	case unasked:
-		s.Log.Warn(r.why+"; its scale set has no open session, so GitHub cannot be asked to remove it; stopping it anyway",
-			"place", r.place, "runner", r.run.RunnerName, "repo", r.run.Repo, "job", cmp.Or(r.run.RanJob, r.run.JobName))
+		s.Log.Warn(r.why+"; "+cmp.Or(r.unasked, "its scale set has no open session, so GitHub cannot be asked to remove it; stopping it anyway"),
+			"place", r.place, "runner", r.run.RunnerName, "repo", cmp.Or(r.run.RanRepo, r.run.Repo), "job", cmp.Or(r.run.RanJob, r.run.JobName))
 	case running:
 		s.Log.Warn(r.why+"; stopping the running job", "place", r.place, "runner", r.run.RunnerName,
-			"repo", r.run.Repo, "job", cmp.Or(r.run.RanJob, r.run.JobName))
+			"repo", cmp.Or(r.run.RanRepo, r.run.Repo), "job", cmp.Or(r.run.RanJob, r.run.JobName))
 	default:
 		s.Log.Info(r.why+"; removed it from its scale set, stopping it", "place", r.place, "runner", r.run.RunnerName)
 	}
@@ -403,12 +410,14 @@ func (s *Service) retireLocked(p config.Place) {
 		}
 		log.Warn("job stopped at the configured time limit", "maxJobSeconds", run.LimitSeconds)
 	}
+	s.noteDiskStopLocked(p, run)
 	s.noteStartLocked(p, run)
 	removed := s.givenUp[run.RunnerName]
 	delete(s.givenUp, run.RunnerName)
 	delete(s.stopping, run.RunnerName)
 	if !run.Started {
-		// A runner a failed check stopped is kept already, marked as such.
+		// A runner a failed check or a stop line stopped is kept already,
+		// marked as such.
 		if _, kept := s.unused[unusedKey(run)]; !kept && run.RunnerID > 0 && !removed {
 			s.unused[unusedKey(run)] = run
 		}

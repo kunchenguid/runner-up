@@ -24,8 +24,8 @@ import (
 // A running place's need is its pool's diskMB frozen at launch (PlaceRun.DiskMB)
 // and held whole until it ends: the agent reads one volume, not what each job
 // has written, so a job's own writes are not told apart from what it may still
-// write. The reading only gates new starts; a running job writes on whatever
-// the disk does next.
+// write. The floor only gates new starts; a machine's stop line, when set, acts
+// on running jobs by the same reading (diskstop.go).
 
 // diskReader reads machine m's free disk.
 type diskReader func(ctx context.Context, m config.Machine) (agent.Disk, error)
@@ -56,10 +56,35 @@ func ReadDisk(ctx context.Context, m config.Machine) (agent.Disk, error) {
 	return d, nil
 }
 
+// restingReadBudget is memReadBudget for a resting machine, which may be down:
+// placement on the others waits no longer than this for it.
+const restingReadBudget = 3 * time.Second
+
+// readDisksAtOnce is readAtOnce with memReadBudget for the machines of due that
+// answer, and restingReadBudget for those in resting.
+func readDisksAtOnce[T any](ctx context.Context, due []config.Machine, resting map[string]time.Time,
+	read func(context.Context, config.Machine) (T, error)) map[string]machineReading[T] {
+	var up, rest []config.Machine
+	for _, m := range due {
+		if _, ok := resting[m.Name]; ok {
+			rest = append(rest, m)
+		} else {
+			up = append(up, m)
+		}
+	}
+	rested := make(chan map[string]machineReading[T], 1)
+	go func() { rested <- readAtOnce(ctx, rest, restingReadBudget, read) }()
+	got := readAtOnce(ctx, up, memReadBudget, read)
+	maps.Copy(got, <-rested)
+	return got
+}
+
 // refreshDisk reads the free disk of every machine whose free disk counts
 // (snapshot.countsDisk) and that has a free place, at most every
-// memReadEvery each, outside the queue lock, all at once within
-// memReadBudget. It logs a reading that fails, once until it fails
+// memReadEvery each, or that runs a job its stop line covers, at most every
+// guardReadEvery (diskstop.go), outside the queue lock, all at once
+// (readDisksAtOnce). A resting machine is read only for its stop line, which
+// neither ends nor extends its rest. It logs a reading that fails, once until it fails
 // differently or succeeds again, and the floor holding a machine's places
 // back, once until the machine reads above it again.
 func (s *Service) refreshDisk(ctx context.Context) {
@@ -70,13 +95,14 @@ func (s *Service) refreshDisk(ctx context.Context) {
 	v := s.snapshotLocked()
 	// A machine whose free disk no longer counts keeps no reading.
 	maps.DeleteFunc(s.Disk, func(name string, _ DiskReading) bool { return !v.countsDisk(s.Cfg.Machine(name)) })
-	now := s.now()
+	now, resting := s.now(), maps.Clone(s.unreachable)
 	var due []config.Machine
 	for _, m := range s.Cfg.Machines {
-		if !v.countsDisk(m) || now.Sub(s.Disk[m.Name].At) < memReadEvery || s.restingLocked(m.Name) {
+		age := now.Sub(s.Disk[m.Name].At)
+		if !v.countsDisk(m) || age < guardReadEvery {
 			continue
 		}
-		if slices.ContainsFunc(m.Places, func(p config.Place) bool { return !s.runnerAlive(p.ID) }) {
+		if v.diskGuarded(m) || age >= memReadEvery && !s.restingLocked(m.Name) && slices.ContainsFunc(m.Places, func(p config.Place) bool { return !s.runnerAlive(p.ID) }) {
 			due = append(due, m)
 		}
 	}
@@ -84,7 +110,7 @@ func (s *Service) refreshDisk(ctx context.Context) {
 	if len(due) == 0 {
 		return
 	}
-	got := readAtOnce(ctx, due, memReadBudget, s.DiskReader)
+	got := readDisksAtOnce(ctx, due, resting, s.DiskReader)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, m := range due {

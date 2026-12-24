@@ -53,11 +53,15 @@ type PlaceRun struct {
 	LaunchedAt time.Time `json:"launchedAt"`
 	Started    bool      `json:"started"`
 	// RanJob is the display name of the job that reached the runner, as the
-	// runner printed it. GitHub may give a scale set's runner another of the
-	// set's jobs than JobName, the one it was started for.
+	// runner printed it, or GitHub named it first. GitHub may give a scale
+	// set's runner another of the set's jobs than JobName, the one it was
+	// started for.
 	RanJob string `json:"ranJob,omitempty"`
-	// WorkflowRunID comes from GitHub's job-started message for this runner.
-	WorkflowRunID int64 `json:"workflowRunId,omitempty"`
+	// WorkflowRunID and RanRepo, the repository of the job that reached the
+	// runner, come from GitHub's job-started message for this runner. RanRepo
+	// may differ from Repo as RanJob may from JobName.
+	WorkflowRunID int64  `json:"workflowRunId,omitempty"`
+	RanRepo       string `json:"ranRepo,omitempty"`
 	// LimitSeconds records the launch-time limit only when it caused the stop.
 	LimitSeconds int `json:"limitSeconds,omitempty"`
 	PID          int `json:"pid,omitempty"`
@@ -79,6 +83,14 @@ type PlaceRun struct {
 	// (check.go).
 	StopWhenCheckFails bool `json:"stopWhenCheckFails,omitempty"`
 	CheckStopped       bool `json:"checkStopped,omitempty"`
+	// StopBelowFreeDiskMB is its machine's line when the runner was launched,
+	// and DiskStop is set once the runner was stopped under it (diskstop.go).
+	StopBelowFreeDiskMB int       `json:"stopBelowFreeDiskMB,omitempty"`
+	DiskStop            *DiskStop `json:"diskStop,omitempty"`
+	// Machine and Provider are the place's at launch, whatever the setup has
+	// made of the place since.
+	Machine  string `json:"machine,omitempty"`
+	Provider string `json:"provider,omitempty"`
 }
 
 // ProcLauncher is the real Launcher.
