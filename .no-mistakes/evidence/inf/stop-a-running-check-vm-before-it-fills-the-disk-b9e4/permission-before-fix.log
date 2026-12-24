@@ -1,0 +1,9 @@
+=== RUN   TestVMDisksPermissionBoundaryCLI
+    disk_stop_boundary_e2e_test.go:215: $ runner-up agent vm-disks (disk directory mode 000)
+        {}
+        [exit error: <nil>]
+    disk_stop_boundary_e2e_test.go:217: unreadable disk returned a successful inventory: <nil> {}
+--- FAIL: TestVMDisksPermissionBoundaryCLI (1.50s)
+FAIL
+FAIL	github.com/kunchenguid/runner-up/cmd	1.712s
+FAIL

@@ -1,0 +1,55 @@
+=== RUN   TestStopLineStopsTheLargestWriterOneAtATime
+--- PASS: TestStopLineStopsTheLargestWriterOneAtATime (0.05s)
+=== RUN   TestStopLineLeavesJobsItDoesNotCover
+=== RUN   TestStopLineLeavesJobsItDoesNotCover/covered
+=== RUN   TestStopLineLeavesJobsItDoesNotCover/no_line
+=== RUN   TestStopLineLeavesJobsItDoesNotCover/line_set_after_the_start
+=== RUN   TestStopLineLeavesJobsItDoesNotCover/line_raised_after_the_start
+=== RUN   TestStopLineLeavesJobsItDoesNotCover/line_lowered_after_the_start
+=== RUN   TestStopLineLeavesJobsItDoesNotCover/line_dropped_after_the_start
+=== RUN   TestStopLineLeavesJobsItDoesNotCover/free_disk_unread
+=== RUN   TestStopLineLeavesJobsItDoesNotCover/written_unread
+=== RUN   TestStopLineLeavesJobsItDoesNotCover/another_volume_is_low
+--- PASS: TestStopLineLeavesJobsItDoesNotCover (0.17s)
+    --- PASS: TestStopLineLeavesJobsItDoesNotCover/covered (0.02s)
+    --- PASS: TestStopLineLeavesJobsItDoesNotCover/no_line (0.01s)
+    --- PASS: TestStopLineLeavesJobsItDoesNotCover/line_set_after_the_start (0.01s)
+    --- PASS: TestStopLineLeavesJobsItDoesNotCover/line_raised_after_the_start (0.02s)
+    --- PASS: TestStopLineLeavesJobsItDoesNotCover/line_lowered_after_the_start (0.01s)
+    --- PASS: TestStopLineLeavesJobsItDoesNotCover/line_dropped_after_the_start (0.02s)
+    --- PASS: TestStopLineLeavesJobsItDoesNotCover/free_disk_unread (0.03s)
+    --- PASS: TestStopLineLeavesJobsItDoesNotCover/written_unread (0.02s)
+    --- PASS: TestStopLineLeavesJobsItDoesNotCover/another_volume_is_low (0.01s)
+=== RUN   TestStopLineRemovesAWaitingRunnerFirst
+=== RUN   TestStopLineRemovesAWaitingRunnerFirst/GitHub_answers_true
+=== RUN   TestStopLineRemovesAWaitingRunnerFirst/GitHub_answers_false
+--- PASS: TestStopLineRemovesAWaitingRunnerFirst (0.02s)
+    --- PASS: TestStopLineRemovesAWaitingRunnerFirst/GitHub_answers_true (0.01s)
+    --- PASS: TestStopLineRemovesAWaitingRunnerFirst/GitHub_answers_false (0.01s)
+=== RUN   TestStoppedJobStaysMarkedUntilItRunsAgain
+--- PASS: TestStoppedJobStaysMarkedUntilItRunsAgain (0.03s)
+=== RUN   TestADiskThatWasNotDeletedCostsNoOtherJob
+--- PASS: TestADiskThatWasNotDeletedCostsNoOtherJob (0.06s)
+=== RUN   TestAPlaceInUseOrGoneOwesNoDisk
+=== RUN   TestAPlaceInUseOrGoneOwesNoDisk/a_new_run_holds_it
+=== RUN   TestAPlaceInUseOrGoneOwesNoDisk/it_left_the_setup
+--- PASS: TestAPlaceInUseOrGoneOwesNoDisk (0.10s)
+    --- PASS: TestAPlaceInUseOrGoneOwesNoDisk/a_new_run_holds_it (0.08s)
+    --- PASS: TestAPlaceInUseOrGoneOwesNoDisk/it_left_the_setup (0.02s)
+=== RUN   TestStoppedJobIsTheOneAnOrganizationsRunnerRan
+=== RUN   TestStoppedJobIsTheOneAnOrganizationsRunnerRan/named_before_the_stop_true
+=== RUN   TestStoppedJobIsTheOneAnOrganizationsRunnerRan/named_before_the_stop_false
+--- PASS: TestStoppedJobIsTheOneAnOrganizationsRunnerRan (0.05s)
+    --- PASS: TestStoppedJobIsTheOneAnOrganizationsRunnerRan/named_before_the_stop_true (0.02s)
+    --- PASS: TestStoppedJobIsTheOneAnOrganizationsRunnerRan/named_before_the_stop_false (0.03s)
+=== RUN   TestARestingMachineIsReadOnlyForItsStopLine
+=== RUN   TestARestingMachineIsReadOnlyForItsStopLine/line_5120
+=== RUN   TestARestingMachineIsReadOnlyForItsStopLine/line_0
+--- PASS: TestARestingMachineIsReadOnlyForItsStopLine (0.09s)
+    --- PASS: TestARestingMachineIsReadOnlyForItsStopLine/line_5120 (0.07s)
+    --- PASS: TestARestingMachineIsReadOnlyForItsStopLine/line_0 (0.02s)
+=== RUN   TestStopOrderInEveryCase
+    diskstop_test.go:557: 1271485 cases
+--- PASS: TestStopOrderInEveryCase (1.20s)
+PASS
+ok  	github.com/kunchenguid/runner-up/internal/coordinator	1.986s

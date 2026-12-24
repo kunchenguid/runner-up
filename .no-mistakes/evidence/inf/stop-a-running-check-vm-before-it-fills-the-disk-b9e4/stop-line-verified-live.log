@@ -1,0 +1,491 @@
+=== RUN   TestStopLineConfigCLI
+=== RUN   TestStopLineConfigCLI/negative
+    disk_guard_e2e_test.go:137: $ runner-up check-config (provider=kvm minFreeDiskMB=14336 stopBelowFreeDiskMB=-1)
+        /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineConfigCLInegative3757788991/001/config.json: machine "box": stopBelowFreeDiskMB must not be negative
+=== RUN   TestStopLineConfigCLI/no_floor
+    disk_guard_e2e_test.go:137: $ runner-up check-config (provider=kvm minFreeDiskMB=0 stopBelowFreeDiskMB=5120)
+        /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineConfigCLIno_floor1974842330/001/config.json: machine "box": stopBelowFreeDiskMB must be under its minFreeDiskMB, which keeps jobs from starting near the line
+=== RUN   TestStopLineConfigCLI/at_the_floor
+    disk_guard_e2e_test.go:137: $ runner-up check-config (provider=kvm minFreeDiskMB=5120 stopBelowFreeDiskMB=5120)
+        /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineConfigCLIat_the_floor2107109782/001/config.json: machine "box": stopBelowFreeDiskMB must be under its minFreeDiskMB, which keeps jobs from starting near the line
+=== RUN   TestStopLineConfigCLI/no_virtual_machine
+    disk_guard_e2e_test.go:137: $ runner-up check-config (provider=docker minFreeDiskMB=14336 stopBelowFreeDiskMB=5120)
+        /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineConfigCLIno_virtual_machine264579534/001/config.json: machine "box": stopBelowFreeDiskMB stops only jobs in tart and kvm places, and it has none
+=== RUN   TestStopLineConfigCLI/kvm
+    disk_guard_e2e_test.go:137: $ runner-up check-config (provider=kvm minFreeDiskMB=14336 stopBelowFreeDiskMB=5120)
+        ok: 1 targets, 1 pools, 1 machines, 1 places
+        box (ci@box): box-1 kvm 2 cores 4096 MB; places may reserve 3 of 4 cores and 7168 of 8192 MB, all at once; a place starts only while 14336 MB of disk is free; under 5120 MB, the job whose virtual machine wrote the most is stopped and its disk deleted
+--- PASS: TestStopLineConfigCLI (3.41s)
+    --- PASS: TestStopLineConfigCLI/negative (2.22s)
+    --- PASS: TestStopLineConfigCLI/no_floor (0.25s)
+    --- PASS: TestStopLineConfigCLI/at_the_floor (0.40s)
+    --- PASS: TestStopLineConfigCLI/no_virtual_machine (0.31s)
+    --- PASS: TestStopLineConfigCLI/kvm (0.23s)
+=== RUN   TestStopLineReclamationBoundaryLive
+    disk_stop_boundary_e2e_test.go:186: Retained 24 MB disk across failed deletion and coordinator restart; unread inventory lost no additional job. Second stop followed deletion by 19.715497s.
+    disk_stop_boundary_e2e_test.go:187: $ runner-up status
+        place box-1 on box (tart, 2 cores, 4096 MB) busy (free disk 2000 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineReclamationBoundaryLive2395785377/001/machine/runner-up/agent, under the floor 14336 MB)
+        place box-2 on box (tart, 2 cores, 4096 MB) busy (free disk 2000 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineReclamationBoundaryLive2395785377/001/machine/runner-up/agent, under the floor 14336 MB)
+        stopped for disk octo-org/app "affected-journeys" in box-2 at 2026-12-24T05:23:46-08:00: free disk 2000 MB, under the stop line 5120 MB, and it had written 24 MB; run it again
+        stopped for disk octo-org/app "verify / linux" in box-1 at 2026-12-24T05:24:26-08:00: free disk 2000 MB, under the stop line 5120 MB, and it had written 8 MB; run it again
+        starting octo-org/app ru-linux "verify / linux" in box-1
+        starting octo-org/app ru-linux "affected-journeys" in box-2
+    disk_stop_boundary_e2e_test.go:187: coordinator-1.log
+        time=2026-12-24T05:23:36.711-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=1 machines=1 places=2
+        time=2026-12-24T05:23:36.714-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:23:36.716-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 assigned=false queued=2026-12-24T13:22:36Z
+        time=2026-12-24T05:23:36.718-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 assigned=false queued=2026-12-24T13:22:36Z
+        time=2026-12-24T05:23:36.864-08:00 level=INFO msg=placed place=box-1 machine=box repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 runner=runner-up-box-1-1798118616 waited=1m1s
+        time=2026-12-24T05:23:36.872-08:00 level=INFO msg=placed place=box-2 machine=box repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 runner=runner-up-box-2-1798118616 waited=1m1s
+        time=2026-12-24T05:23:46.899-08:00 level=WARN msg="the machine's free disk is under its floor; its places wait" machine=box freeMB=2000 floorMB=14336 path=/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineReclamationBoundaryLive2395785377/001/machine/runner-up/agent
+        time=2026-12-24T05:23:46.983-08:00 level=WARN msg="the machine's free disk is 2000 MB, under its stop line 5120 MB, and this place's virtual machine wrote the most, 24 MB; stopping its running job" place=box-2 runner=runner-up-box-2-1798118616 repo=octo-org/app job=affected-journeys
+        time=2026-12-24T05:23:47.277-08:00 level=INFO msg="place finished" place=box-2 exit=0
+        time=2026-12-24T05:23:47.277-08:00 level=WARN msg="job stopped for free disk; run it again" place=box-2 machine=box runner=runner-up-box-2-1798118616 repo=octo-org/app job=affected-journeys run=0 freeMB=2000 stopLineMB=5120 writtenMB=24
+        time=2026-12-24T05:23:47.279-08:00 level=INFO msg="removed an unused runner" runner=runner-up-box-2-1798118616
+        time=2026-12-24T05:23:47.472-08:00 level=WARN msg="the disk of a virtual machine stopped for free disk could not be deleted when it stopped; cleaning its place again, and stopping no other job until it is gone" machine=box place=box-2 runner=runner-up-box-2-1798118616 err="tart delete runner-up-box-2: synthetic deletion denied"
+        time=2026-12-24T05:23:47.513-08:00 level=INFO msg="runner-up stopping; running jobs carry on"
+        time=2026-12-24T05:23:47.513-08:00 level=INFO msg="scale set session closed" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:23:47.513-08:00 level=INFO msg="scale set listeners stopped"
+    disk_stop_boundary_e2e_test.go:187: coordinator-2.log
+        time=2026-12-24T05:23:47.535-08:00 level=INFO msg="restored state" waiting=0 acquired=2 unused=0 resting=0 "resting places"=0
+        time=2026-12-24T05:23:47.661-08:00 level=WARN msg="could not clean a free place; its next job cleans it" place=box-2 machine=box err="tart delete runner-up-box-2: synthetic deletion denied"
+        time=2026-12-24T05:23:47.662-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=1 machines=1 places=2
+        time=2026-12-24T05:23:47.668-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:23:47.805-08:00 level=WARN msg="could not read the machine's free disk; its places wait until a reading succeeds" machine=box err="exit status 2 disk inventory unavailable"
+        time=2026-12-24T05:24:07.762-08:00 level=WARN msg="the machine's free disk is under its floor; its places wait" machine=box freeMB=2000 floorMB=14336 path=/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineReclamationBoundaryLive2395785377/001/machine/runner-up/agent
+        time=2026-12-24T05:24:07.987-08:00 level=WARN msg="the disk of a virtual machine stopped for free disk could not be deleted when it stopped; cleaning its place again, and stopping no other job until it is gone" machine=box place=box-2 runner=runner-up-box-2-1798118616
+        time=2026-12-24T05:24:26.865-08:00 level=WARN msg="the machine's free disk is 2000 MB, under its stop line 5120 MB, and this place's virtual machine wrote the most, 8 MB; stopping its running job" place=box-1 runner=runner-up-box-1-1798118616 repo=octo-org/app job="verify / linux"
+        time=2026-12-24T05:24:27.666-08:00 level=WARN msg="job stopped for free disk; run it again" place=box-1 machine=box runner=runner-up-box-1-1798118616 repo=octo-org/app job="verify / linux" run=0 freeMB=2000 stopLineMB=5120 writtenMB=8
+        time=2026-12-24T05:24:27.672-08:00 level=INFO msg="removed an unused runner" runner=runner-up-box-1-1798118616
+        time=2026-12-24T05:24:27.674-08:00 level=WARN msg="the machine's free disk is under its stop line, and no job was stopped" machine=box freeMB=2000 stopLineMB=5120 why="it runs no job in a virtual machine that started under a stop line"
+        time=2026-12-24T05:24:27.781-08:00 level=INFO msg="runner-up stopping; running jobs carry on"
+        time=2026-12-24T05:24:27.787-08:00 level=INFO msg="scale set session closed" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:24:27.787-08:00 level=INFO msg="scale set listeners stopped"
+    disk_stop_boundary_e2e_test.go:187: tart.log
+        1798118627 delete runner-up-box-2
+        1798118627 delete runner-up-box-2
+        1798118627 delete runner-up-box-2
+        1798118647 delete runner-up-box-2
+        1798118667 delete runner-up-box-1
+--- PASS: TestStopLineReclamationBoundaryLive (53.16s)
+=== RUN   TestVMDisksPermissionBoundaryCLI
+    disk_stop_boundary_e2e_test.go:215: $ runner-up agent vm-disks (disk directory mode 000)
+        stat /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestVMDisksPermissionBoundaryCLI2102070680/001/tart/vms/runner-up-denied/disk.img: permission denied
+        [exit error: exit status 1]
+    disk_stop_boundary_e2e_test.go:223: $ runner-up agent vm-disks (permissions restored)
+        {"denied":{"writtenMB":1,"freeMB":108426}}
+    disk_stop_boundary_e2e_test.go:231: $ runner-up agent vm-disks (disk deleted)
+        {}
+--- PASS: TestVMDisksPermissionBoundaryCLI (0.39s)
+=== RUN   TestStopLineOwnerBoundariesLive
+=== RUN   TestStopLineOwnerBoundariesLive/off_by_default
+    disk_stop_boundary_e2e_test.go:267: Both jobs remained alive: launch line=0, current line=0, machine free=2000, VM volume free=2000 MB
+    disk_stop_boundary_e2e_test.go:268: $ runner-up status
+        place box-1 on box (tart, 2 cores, 4096 MB) free
+        place box-2 on box (tart, 2 cores, 4096 MB) free
+        starting octo-org/app ru-linux "verify / linux" in box-1
+        starting octo-org/app ru-linux "affected-journeys" in box-2
+    disk_stop_boundary_e2e_test.go:268: coordinator-1.log
+        time=2026-12-24T05:24:28.939-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=1 machines=1 places=2
+        time=2026-12-24T05:24:28.952-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:24:28.955-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 assigned=false queued=2026-12-24T13:23:28Z
+        time=2026-12-24T05:24:28.959-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 assigned=false queued=2026-12-24T13:23:28Z
+        time=2026-12-24T05:24:29.346-08:00 level=INFO msg=placed place=box-1 machine=box repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 runner=runner-up-box-1-1798118669 waited=1m1s
+        time=2026-12-24T05:24:29.376-08:00 level=INFO msg=placed place=box-2 machine=box repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 runner=runner-up-box-2-1798118669 waited=1m1s
+        time=2026-12-24T05:24:41.785-08:00 level=INFO msg="place finished" place=box-1 exit=0
+        time=2026-12-24T05:24:41.793-08:00 level=INFO msg="place finished" place=box-2 exit=0
+        time=2026-12-24T05:24:41.875-08:00 level=WARN msg="could not read the machine's free disk; its places wait until a reading succeeds" machine=box err="no answer within 10s"
+        time=2026-12-24T05:24:41.878-08:00 level=INFO msg="scale set session closed" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:24:41.878-08:00 level=INFO msg="runner-up stopping; running jobs carry on"
+        time=2026-12-24T05:24:41.878-08:00 level=INFO msg="scale set listeners stopped"
+    disk_stop_boundary_e2e_test.go:268: tart.log
+        1798118681 delete runner-up-box-1
+        1798118681 delete runner-up-box-2
+=== RUN   TestStopLineOwnerBoundariesLive/enabled_after_start
+    disk_stop_boundary_e2e_test.go:267: Both jobs remained alive: launch line=0, current line=5120, machine free=2000, VM volume free=2000 MB
+    disk_stop_boundary_e2e_test.go:268: $ runner-up status
+        place box-1 on box (tart, 2 cores, 4096 MB) free
+        place box-2 on box (tart, 2 cores, 4096 MB) free
+        starting octo-org/app ru-linux "verify / linux" in box-1
+        starting octo-org/app ru-linux "affected-journeys" in box-2
+    disk_stop_boundary_e2e_test.go:268: coordinator-1.log
+        time=2026-12-24T05:24:42.447-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=1 machines=1 places=2
+        time=2026-12-24T05:24:42.458-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:24:42.467-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 assigned=false queued=2026-12-24T13:23:42Z
+        time=2026-12-24T05:24:42.483-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 assigned=false queued=2026-12-24T13:23:42Z
+        time=2026-12-24T05:24:42.823-08:00 level=INFO msg=placed place=box-1 machine=box repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 runner=runner-up-box-1-1798118682 waited=1m1s
+        time=2026-12-24T05:24:42.838-08:00 level=INFO msg=placed place=box-2 machine=box repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 runner=runner-up-box-2-1798118682 waited=1m1s
+        time=2026-12-24T05:24:44.953-08:00 level=INFO msg="applied the changed setup" machines=~box
+        time=2026-12-24T05:24:56.237-08:00 level=INFO msg="place finished" place=box-2 exit=0
+        time=2026-12-24T05:24:56.338-08:00 level=INFO msg="place finished" place=box-1 exit=0
+        time=2026-12-24T05:24:56.378-08:00 level=WARN msg="could not read the machine's free disk; its places wait until a reading succeeds" machine=box err="no answer within 10s"
+        time=2026-12-24T05:24:56.380-08:00 level=INFO msg="scale set session closed" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:24:56.384-08:00 level=INFO msg="runner-up stopping; running jobs carry on"
+        time=2026-12-24T05:24:56.384-08:00 level=INFO msg="scale set listeners stopped"
+    disk_stop_boundary_e2e_test.go:268: tart.log
+        1798118696 delete runner-up-box-2
+        1798118696 delete runner-up-box-1
+=== RUN   TestStopLineOwnerBoundariesLive/raised_after_start
+    disk_stop_boundary_e2e_test.go:267: Both jobs remained alive: launch line=1000, current line=5120, machine free=2000, VM volume free=2000 MB
+    disk_stop_boundary_e2e_test.go:268: $ runner-up status
+        place box-1 on box (tart, 2 cores, 4096 MB) busy (free disk 2000 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineOwnerBoundariesLiveraised_after_start130766695/001/machine/runner-up/agent, under the floor 14336 MB)
+        place box-2 on box (tart, 2 cores, 4096 MB) busy (free disk 2000 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineOwnerBoundariesLiveraised_after_start130766695/001/machine/runner-up/agent, under the floor 14336 MB)
+        starting octo-org/app ru-linux "verify / linux" in box-1
+        starting octo-org/app ru-linux "affected-journeys" in box-2
+    disk_stop_boundary_e2e_test.go:268: coordinator-1.log
+        time=2026-12-24T05:24:56.853-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=1 machines=1 places=2
+        time=2026-12-24T05:24:56.871-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:24:56.873-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 assigned=false queued=2026-12-24T13:23:56Z
+        time=2026-12-24T05:24:56.875-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 assigned=false queued=2026-12-24T13:23:56Z
+        time=2026-12-24T05:24:56.999-08:00 level=INFO msg=placed place=box-1 machine=box repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 runner=runner-up-box-1-1798118696 waited=1m0s
+        time=2026-12-24T05:24:57.006-08:00 level=INFO msg=placed place=box-2 machine=box repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 runner=runner-up-box-2-1798118696 waited=1m0s
+        time=2026-12-24T05:24:59.114-08:00 level=INFO msg="applied the changed setup" machines=~box
+        time=2026-12-24T05:25:07.249-08:00 level=WARN msg="the machine's free disk is under its floor; its places wait" machine=box freeMB=2000 floorMB=14336 path=/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineOwnerBoundariesLiveraised_after_start130766695/001/machine/runner-up/agent
+        time=2026-12-24T05:25:07.554-08:00 level=WARN msg="the machine's free disk is under its stop line, and no job was stopped" machine=box freeMB=2000 stopLineMB=5120 why="none of its jobs' virtual machines can be stopped to give space back"
+        time=2026-12-24T05:25:10.516-08:00 level=INFO msg="place finished" place=box-1 exit=0
+        time=2026-12-24T05:25:10.614-08:00 level=INFO msg="place finished" place=box-2 exit=0
+        time=2026-12-24T05:25:10.768-08:00 level=WARN msg="the machine's free disk is under its stop line, and no job was stopped" machine=box freeMB=2000 stopLineMB=5120 why="what its virtual machines wrote could not be read: no answer within 10s"
+        time=2026-12-24T05:25:10.769-08:00 level=INFO msg="runner-up stopping; running jobs carry on"
+        time=2026-12-24T05:25:10.769-08:00 level=INFO msg="scale set session closed" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:25:10.769-08:00 level=INFO msg="scale set listeners stopped"
+    disk_stop_boundary_e2e_test.go:268: tart.log
+        1798118710 delete runner-up-box-1
+        1798118710 delete runner-up-box-2
+=== RUN   TestStopLineOwnerBoundariesLive/lowered_after_start
+    disk_stop_boundary_e2e_test.go:267: Both jobs remained alive: launch line=5120, current line=1000, machine free=2000, VM volume free=2000 MB
+    disk_stop_boundary_e2e_test.go:268: $ runner-up status
+        place box-1 on box (tart, 2 cores, 4096 MB) busy (free disk 2000 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineOwnerBoundariesLivelowered_after_start3812398721/001/machine/runner-up/agent, under the floor 14336 MB)
+        place box-2 on box (tart, 2 cores, 4096 MB) busy (free disk 2000 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineOwnerBoundariesLivelowered_after_start3812398721/001/machine/runner-up/agent, under the floor 14336 MB)
+        starting octo-org/app ru-linux "verify / linux" in box-1
+        starting octo-org/app ru-linux "affected-journeys" in box-2
+    disk_stop_boundary_e2e_test.go:268: coordinator-1.log
+        time=2026-12-24T05:25:11.365-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=1 machines=1 places=2
+        time=2026-12-24T05:25:11.368-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:25:11.369-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 assigned=false queued=2026-12-24T13:24:11Z
+        time=2026-12-24T05:25:11.371-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 assigned=false queued=2026-12-24T13:24:11Z
+        time=2026-12-24T05:25:11.532-08:00 level=INFO msg=placed place=box-1 machine=box repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 runner=runner-up-box-1-1798118711 waited=1m0s
+        time=2026-12-24T05:25:11.539-08:00 level=INFO msg=placed place=box-2 machine=box repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 runner=runner-up-box-2-1798118711 waited=1m0s
+        time=2026-12-24T05:25:13.374-08:00 level=INFO msg="applied the changed setup" machines=~box
+        time=2026-12-24T05:25:21.546-08:00 level=WARN msg="the machine's free disk is under its floor; its places wait" machine=box freeMB=2000 floorMB=14336 path=/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineOwnerBoundariesLivelowered_after_start3812398721/001/machine/runner-up/agent
+        time=2026-12-24T05:25:24.901-08:00 level=INFO msg="place finished" place=box-1 exit=0
+        time=2026-12-24T05:25:24.916-08:00 level=INFO msg="place finished" place=box-2 exit=0
+        time=2026-12-24T05:25:24.982-08:00 level=INFO msg="runner-up stopping; running jobs carry on"
+        time=2026-12-24T05:25:24.983-08:00 level=INFO msg="scale set session closed" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:25:24.983-08:00 level=INFO msg="scale set listeners stopped"
+    disk_stop_boundary_e2e_test.go:268: tart.log
+        1798118724 delete runner-up-box-1
+        1798118724 delete runner-up-box-2
+=== RUN   TestStopLineOwnerBoundariesLive/disabled_after_start
+    disk_stop_boundary_e2e_test.go:267: Both jobs remained alive: launch line=5120, current line=0, machine free=2000, VM volume free=2000 MB
+    disk_stop_boundary_e2e_test.go:268: $ runner-up status
+        place box-1 on box (tart, 2 cores, 4096 MB) busy (free disk 2000 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineOwnerBoundariesLivedisabled_after_start327501949/001/machine/runner-up/agent, under the floor 14336 MB)
+        place box-2 on box (tart, 2 cores, 4096 MB) busy (free disk 2000 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineOwnerBoundariesLivedisabled_after_start327501949/001/machine/runner-up/agent, under the floor 14336 MB)
+        starting octo-org/app ru-linux "verify / linux" in box-1
+        starting octo-org/app ru-linux "affected-journeys" in box-2
+    disk_stop_boundary_e2e_test.go:268: coordinator-1.log
+        time=2026-12-24T05:25:25.642-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=1 machines=1 places=2
+        time=2026-12-24T05:25:25.678-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:25:25.680-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 assigned=false queued=2026-12-24T13:24:25Z
+        time=2026-12-24T05:25:25.684-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 assigned=false queued=2026-12-24T13:24:25Z
+        time=2026-12-24T05:25:25.842-08:00 level=INFO msg=placed place=box-1 machine=box repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 runner=runner-up-box-1-1798118725 waited=1m1s
+        time=2026-12-24T05:25:25.848-08:00 level=INFO msg=placed place=box-2 machine=box repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 runner=runner-up-box-2-1798118725 waited=1m1s
+        time=2026-12-24T05:25:29.700-08:00 level=INFO msg="applied the changed setup" machines=~box
+        time=2026-12-24T05:25:40.941-08:00 level=INFO msg="place finished" place=box-2 exit=0
+        time=2026-12-24T05:25:41.092-08:00 level=WARN msg="the machine's free disk is under its floor; its places wait" machine=box freeMB=2000 floorMB=14336 path=/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineOwnerBoundariesLivedisabled_after_start327501949/001/machine/runner-up/agent
+        time=2026-12-24T05:25:41.119-08:00 level=INFO msg="place finished" place=box-1 exit=0
+        time=2026-12-24T05:25:41.139-08:00 level=INFO msg="runner-up stopping; running jobs carry on"
+        time=2026-12-24T05:25:41.139-08:00 level=INFO msg="scale set session closed" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:25:41.139-08:00 level=INFO msg="scale set listeners stopped"
+    disk_stop_boundary_e2e_test.go:268: tart.log
+        1798118740 delete runner-up-box-2
+        1798118741 delete runner-up-box-1
+=== RUN   TestStopLineOwnerBoundariesLive/at_the_line
+    disk_stop_boundary_e2e_test.go:267: Both jobs remained alive: launch line=5120, current line=5120, machine free=5120, VM volume free=5120 MB
+    disk_stop_boundary_e2e_test.go:268: $ runner-up status
+        place box-1 on box (tart, 2 cores, 4096 MB) busy (free disk 5120 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineOwnerBoundariesLiveat_the_line4223343242/001/machine/runner-up/agent, under the floor 14336 MB)
+        place box-2 on box (tart, 2 cores, 4096 MB) busy (free disk 5120 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineOwnerBoundariesLiveat_the_line4223343242/001/machine/runner-up/agent, under the floor 14336 MB)
+        starting octo-org/app ru-linux "verify / linux" in box-1
+        starting octo-org/app ru-linux "affected-journeys" in box-2
+    disk_stop_boundary_e2e_test.go:268: coordinator-1.log
+        time=2026-12-24T05:25:41.628-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=1 machines=1 places=2
+        time=2026-12-24T05:25:41.631-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:25:41.632-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 assigned=false queued=2026-12-24T13:24:41Z
+        time=2026-12-24T05:25:41.634-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 assigned=false queued=2026-12-24T13:24:41Z
+        time=2026-12-24T05:25:41.779-08:00 level=INFO msg=placed place=box-1 machine=box repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 runner=runner-up-box-1-1798118741 waited=1m0s
+        time=2026-12-24T05:25:41.782-08:00 level=INFO msg=placed place=box-2 machine=box repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 runner=runner-up-box-2-1798118741 waited=1m0s
+        time=2026-12-24T05:25:51.723-08:00 level=WARN msg="the machine's free disk is under its floor; its places wait" machine=box freeMB=5120 floorMB=14336 path=/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineOwnerBoundariesLiveat_the_line4223343242/001/machine/runner-up/agent
+        time=2026-12-24T05:25:53.820-08:00 level=INFO msg="place finished" place=box-2 exit=0
+        time=2026-12-24T05:25:53.820-08:00 level=INFO msg="place finished" place=box-1 exit=0
+        time=2026-12-24T05:25:53.862-08:00 level=INFO msg="runner-up stopping; running jobs carry on"
+        time=2026-12-24T05:25:53.863-08:00 level=INFO msg="scale set session closed" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:25:53.863-08:00 level=INFO msg="scale set listeners stopped"
+    disk_stop_boundary_e2e_test.go:268: tart.log
+        1798118753 delete runner-up-box-1
+        1798118753 delete runner-up-box-2
+=== RUN   TestStopLineOwnerBoundariesLive/different_volume_is_low
+    disk_stop_boundary_e2e_test.go:267: Both jobs remained alive: launch line=5120, current line=5120, machine free=2000, VM volume free=40960 MB
+    disk_stop_boundary_e2e_test.go:268: $ runner-up status
+        place box-1 on box (tart, 2 cores, 4096 MB) busy (free disk 2000 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineOwnerBoundariesLivedifferent_volume_is_low901096385/001/machine/runner-up/agent, under the floor 14336 MB)
+        place box-2 on box (tart, 2 cores, 4096 MB) busy (free disk 2000 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineOwnerBoundariesLivedifferent_volume_is_low901096385/001/machine/runner-up/agent, under the floor 14336 MB)
+        starting octo-org/app ru-linux "verify / linux" in box-1
+        starting octo-org/app ru-linux "affected-journeys" in box-2
+    disk_stop_boundary_e2e_test.go:268: coordinator-1.log
+        time=2026-12-24T05:25:54.456-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=1 machines=1 places=2
+        time=2026-12-24T05:25:54.459-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:25:54.460-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 assigned=false queued=2026-12-24T13:24:54Z
+        time=2026-12-24T05:25:54.461-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 assigned=false queued=2026-12-24T13:24:54Z
+        time=2026-12-24T05:25:54.598-08:00 level=INFO msg=placed place=box-1 machine=box repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 runner=runner-up-box-1-1798118754 waited=1m0s
+        time=2026-12-24T05:25:54.604-08:00 level=INFO msg=placed place=box-2 machine=box repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 runner=runner-up-box-2-1798118754 waited=1m0s
+        time=2026-12-24T05:26:04.543-08:00 level=WARN msg="the machine's free disk is under its floor; its places wait" machine=box freeMB=2000 floorMB=14336 path=/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineOwnerBoundariesLivedifferent_volume_is_low901096385/001/machine/runner-up/agent
+        time=2026-12-24T05:26:04.620-08:00 level=WARN msg="the machine's free disk is under its stop line, and no job was stopped" machine=box freeMB=2000 stopLineMB=5120 why="none of its jobs' virtual machines can be stopped to give space back"
+        time=2026-12-24T05:26:06.792-08:00 level=INFO msg="place finished" place=box-1 exit=0
+        time=2026-12-24T05:26:06.792-08:00 level=INFO msg="place finished" place=box-2 exit=0
+        time=2026-12-24T05:26:06.795-08:00 level=WARN msg="the machine's free disk is under its stop line, and no job was stopped" machine=box freeMB=2000 stopLineMB=5120 why="it runs no job in a virtual machine that started under a stop line"
+        time=2026-12-24T05:26:06.875-08:00 level=INFO msg="runner-up stopping; running jobs carry on"
+        time=2026-12-24T05:26:06.875-08:00 level=INFO msg="scale set session closed" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:26:06.876-08:00 level=INFO msg="scale set listeners stopped"
+    disk_stop_boundary_e2e_test.go:268: tart.log
+        1798118766 delete runner-up-box-1
+        1798118766 delete runner-up-box-2
+--- PASS: TestStopLineOwnerBoundariesLive (98.67s)
+    --- PASS: TestStopLineOwnerBoundariesLive/off_by_default (13.67s)
+    --- PASS: TestStopLineOwnerBoundariesLive/enabled_after_start (14.50s)
+    --- PASS: TestStopLineOwnerBoundariesLive/raised_after_start (14.40s)
+    --- PASS: TestStopLineOwnerBoundariesLive/lowered_after_start (14.23s)
+    --- PASS: TestStopLineOwnerBoundariesLive/disabled_after_start (16.13s)
+    --- PASS: TestStopLineOwnerBoundariesLive/at_the_line (12.75s)
+    --- PASS: TestStopLineOwnerBoundariesLive/different_volume_is_low (12.99s)
+=== RUN   TestStopLineWaitingAndBusyRunnersLive
+=== RUN   TestStopLineWaitingAndBusyRunnersLive/started=false
+    disk_stop_boundary_e2e_test.go:310: Local scale-set API removals=[2], guest alive at removal=[true], refused busy removals=[]; DiskStopped=[]
+    disk_stop_boundary_e2e_test.go:311: $ runner-up status
+        place box-1 on box (tart, 2 cores, 4096 MB) busy (free disk 2000 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineWaitingAndBusyRunnersLivestarted=false2935791214/001/machine/runner-up/agent, under the floor 14336 MB)
+        place box-2 on box (tart, 2 cores, 4096 MB) busy (free disk 2000 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineWaitingAndBusyRunnersLivestarted=false2935791214/001/machine/runner-up/agent, under the floor 14336 MB)
+        waiting octo-org/app ru-linux "affected-journeys" since 2026-12-24T05:25:07-08:00
+        starting octo-org/app ru-linux "verify / linux" in box-1
+    disk_stop_boundary_e2e_test.go:311: coordinator-1.log
+        time=2026-12-24T05:26:07.488-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=1 machines=1 places=2
+        time=2026-12-24T05:26:07.494-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:26:07.496-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 assigned=false queued=2026-12-24T13:25:07Z
+        time=2026-12-24T05:26:07.500-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 assigned=false queued=2026-12-24T13:25:07Z
+        time=2026-12-24T05:26:07.674-08:00 level=INFO msg=placed place=box-1 machine=box repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 runner=runner-up-box-1-1798118767 waited=1m1s
+        time=2026-12-24T05:26:07.683-08:00 level=INFO msg=placed place=box-2 machine=box repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 runner=runner-up-box-2-1798118767 waited=1m1s
+        time=2026-12-24T05:26:17.624-08:00 level=WARN msg="the machine's free disk is under its floor; its places wait" machine=box freeMB=2000 floorMB=14336 path="/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineWaitingAndBusyRunnersLivestarted=false2935791214/001/machine/runner-up/agent"
+        time=2026-12-24T05:26:17.807-08:00 level=INFO msg="the machine's free disk is 2000 MB, under its stop line 5120 MB, and this place's virtual machine wrote the most, 24 MB; removed it from its scale set, stopping it" place=box-2 runner=runner-up-box-2-1798118767
+        time=2026-12-24T05:26:18.226-08:00 level=INFO msg="place finished" place=box-2 exit=3
+        time=2026-12-24T05:26:18.227-08:00 level=INFO msg="the runner ended before its job reached it; the job waits again" place=box-2 repo=octo-org/app job=affected-journeys runner=runner-up-box-2-1798118767
+        time=2026-12-24T05:26:19.944-08:00 level=INFO msg="place finished" place=box-1 exit=0
+        time=2026-12-24T05:26:20.109-08:00 level=INFO msg="runner-up stopping; running jobs carry on"
+        time=2026-12-24T05:26:20.119-08:00 level=INFO msg="scale set session closed" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:26:20.119-08:00 level=INFO msg="scale set listeners stopped"
+    disk_stop_boundary_e2e_test.go:311: tart.log
+        1798118778 delete runner-up-box-2
+        1798118779 delete runner-up-box-1
+=== RUN   TestStopLineWaitingAndBusyRunnersLive/started=true
+    disk_stop_boundary_e2e_test.go:310: Local scale-set API removals=[], guest alive at removal=[false false false], refused busy removals=[2 2 2]; DiskStopped=[{DiskStop:{At:2026-12-24 05:26:31.122887 -0800 PST FreeMB:2000 LineMB:5120 WrittenMB:24 LostJob:true} Place:box-2 Machine:box Runner:runner-up-box-2-1798118781 Repo:octo-org/app Job:affected-journeys WorkflowRunID:0}]
+    disk_stop_boundary_e2e_test.go:311: $ runner-up status
+        place box-1 on box (tart, 2 cores, 4096 MB) busy (free disk 2000 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineWaitingAndBusyRunnersLivestarted=true4052928256/001/machine/runner-up/agent, under the floor 14336 MB)
+        place box-2 on box (tart, 2 cores, 4096 MB) busy (free disk 2000 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineWaitingAndBusyRunnersLivestarted=true4052928256/001/machine/runner-up/agent, under the floor 14336 MB)
+        stopped for disk octo-org/app "affected-journeys" in box-2 at 2026-12-24T05:26:31-08:00: free disk 2000 MB, under the stop line 5120 MB, and it had written 24 MB; run it again
+        starting octo-org/app ru-linux "verify / linux" in box-1
+        starting octo-org/app ru-linux "affected-journeys" in box-2
+    disk_stop_boundary_e2e_test.go:311: coordinator-1.log
+        time=2026-12-24T05:26:20.885-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=1 machines=1 places=2
+        time=2026-12-24T05:26:20.893-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:26:20.897-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 assigned=false queued=2026-12-24T13:25:20Z
+        time=2026-12-24T05:26:20.901-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 assigned=false queued=2026-12-24T13:25:20Z
+        time=2026-12-24T05:26:21.176-08:00 level=INFO msg=placed place=box-1 machine=box repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 runner=runner-up-box-1-1798118781 waited=1m1s
+        time=2026-12-24T05:26:21.241-08:00 level=INFO msg=placed place=box-2 machine=box repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 runner=runner-up-box-2-1798118781 waited=1m1s
+        time=2026-12-24T05:26:31.059-08:00 level=WARN msg="the machine's free disk is under its floor; its places wait" machine=box freeMB=2000 floorMB=14336 path="/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineWaitingAndBusyRunnersLivestarted=true4052928256/001/machine/runner-up/agent"
+        time=2026-12-24T05:26:31.122-08:00 level=WARN msg="the machine's free disk is 2000 MB, under its stop line 5120 MB, and this place's virtual machine wrote the most, 24 MB; stopping its running job" place=box-2 runner=runner-up-box-2-1798118781 repo=octo-org/app job=affected-journeys
+        time=2026-12-24T05:26:31.652-08:00 level=INFO msg="place finished" place=box-2 exit=0
+        time=2026-12-24T05:26:31.653-08:00 level=WARN msg="job stopped for free disk; run it again" place=box-2 machine=box runner=runner-up-box-2-1798118781 repo=octo-org/app job=affected-journeys run=0 freeMB=2000 stopLineMB=5120 writtenMB=24
+        time=2026-12-24T05:26:33.723-08:00 level=INFO msg="place finished" place=box-1 exit=0
+        time=2026-12-24T05:26:33.773-08:00 level=INFO msg="runner-up stopping; running jobs carry on"
+        time=2026-12-24T05:26:33.774-08:00 level=INFO msg="scale set session closed" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:26:33.774-08:00 level=INFO msg="scale set listeners stopped"
+    disk_stop_boundary_e2e_test.go:311: tart.log
+        1798118791 delete runner-up-box-2
+        1798118793 delete runner-up-box-1
+--- PASS: TestStopLineWaitingAndBusyRunnersLive (26.91s)
+    --- PASS: TestStopLineWaitingAndBusyRunnersLive/started=false (13.26s)
+    --- PASS: TestStopLineWaitingAndBusyRunnersLive/started=true (13.64s)
+=== RUN   TestStopLineActualOrganizationJobLive
+=== RUN   TestStopLineActualOrganizationJobLive/late=false
+    disk_stop_boundary_e2e_test.go:348: $ runner-up status (late JobStarted=false)
+        place box-1 on box (tart, 2 cores, 4096 MB) busy (job): octo-org/app "verify / linux" running
+        place box-2 on box (tart, 2 cores, 4096 MB) busy (free disk 2000 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineActualOrganizationJobLivelate=false621772808/001/machine/runner-up/agent, under the floor 14336 MB)
+        stopped for disk octo-org/tool "actual organization job" in box-2 at 2026-12-24T05:26:44-08:00: free disk 2000 MB, under the stop line 5120 MB, and it had written 24 MB; run it again: gh run rerun 987654321 --failed --repo octo-org/tool
+        starting octo-org/app ru-linux "verify / linux" in box-1
+    disk_stop_boundary_e2e_test.go:364: $ runner-up status
+        place box-1 on box (tart, 2 cores, 4096 MB) free
+        place box-2 on box (tart, 2 cores, 4096 MB) free
+        starting octo-org/app ru-linux "verify / linux" in box-1
+    disk_stop_boundary_e2e_test.go:364: coordinator-1.log
+        time=2026-12-24T05:26:34.456-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=1 machines=1 places=2
+        time=2026-12-24T05:26:34.460-08:00 level=INFO msg="scale set session open" target=octo-org pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:26:34.462-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 assigned=false queued=2026-12-24T13:25:34Z
+        time=2026-12-24T05:26:34.466-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 assigned=false queued=2026-12-24T13:25:34Z
+        time=2026-12-24T05:26:34.658-08:00 level=INFO msg=placed place=box-1 machine=box repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 runner=runner-up-box-1-1798118794 waited=1m1s
+        time=2026-12-24T05:26:34.669-08:00 level=INFO msg=placed place=box-2 machine=box repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 runner=runner-up-box-2-1798118794 waited=1m1s
+        time=2026-12-24T05:26:37.355-08:00 level=INFO msg="job started" repo=octo-org/tool job="actual organization job" run=987654321 runner=runner-up-box-2-1798118794 waited=-2562047h47m16.854775808s
+        time=2026-12-24T05:26:44.830-08:00 level=WARN msg="the machine's free disk is under its floor; its places wait" machine=box freeMB=2000 floorMB=14336 path="/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineActualOrganizationJobLivelate=false621772808/001/machine/runner-up/agent"
+        time=2026-12-24T05:26:44.936-08:00 level=WARN msg="the machine's free disk is 2000 MB, under its stop line 5120 MB, and this place's virtual machine wrote the most, 24 MB; stopping its running job" place=box-2 runner=runner-up-box-2-1798118794 repo=octo-org/tool job="actual organization job"
+        time=2026-12-24T05:26:45.240-08:00 level=INFO msg="place finished" place=box-2 exit=0
+        time=2026-12-24T05:26:45.240-08:00 level=WARN msg="job stopped for free disk; run it again" place=box-2 machine=box runner=runner-up-box-2-1798118794 repo=octo-org/tool job="actual organization job" run=987654321 freeMB=2000 stopLineMB=5120 writtenMB=24
+        time=2026-12-24T05:26:45.243-08:00 level=INFO msg="removed an unused runner" runner=runner-up-box-2-1798118794
+        time=2026-12-24T05:26:45.285-08:00 level=WARN msg="the machine's free disk is under its stop line, and no job was stopped" machine=box freeMB=2000 stopLineMB=5120 why="what its virtual machines wrote could not be read: no answer within 10s"
+        time=2026-12-24T05:26:45.287-08:00 level=INFO msg="scale set session closed" target=octo-org pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:26:45.291-08:00 level=INFO msg="runner-up stopping; running jobs carry on"
+        time=2026-12-24T05:26:45.291-08:00 level=INFO msg="scale set listeners stopped"
+    disk_stop_boundary_e2e_test.go:364: coordinator-2.log
+        time=2026-12-24T05:26:45.303-08:00 level=INFO msg="restored state" waiting=0 acquired=1 unused=0 resting=0 "resting places"=0
+        time=2026-12-24T05:26:45.446-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=1 machines=1 places=2
+        time=2026-12-24T05:26:45.456-08:00 level=INFO msg="scale set session open" target=octo-org pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:26:46.550-08:00 level=INFO msg="job started" repo=octo-org/tool job="actual organization job" run=987654321 runner=another-runner-rerunning-the-job waited=-2562047h47m16.854775808s
+        time=2026-12-24T05:26:47.046-08:00 level=INFO msg="runner-up stopping; running jobs carry on"
+        time=2026-12-24T05:26:47.047-08:00 level=INFO msg="scale set session closed" target=octo-org pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:26:47.047-08:00 level=INFO msg="scale set listeners stopped"
+    disk_stop_boundary_e2e_test.go:364: tart.log
+        1798118805 delete runner-up-box-2
+        1798118806 delete runner-up-box-1
+=== RUN   TestStopLineActualOrganizationJobLive/late=true
+    disk_stop_boundary_e2e_test.go:348: $ runner-up status (late JobStarted=true)
+        place box-1 on box (tart, 2 cores, 4096 MB) busy (job): octo-org/app "verify / linux" running
+        place box-2 on box (tart, 2 cores, 4096 MB) busy (free disk 2000 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineActualOrganizationJobLivelate=true1790657292/001/machine/runner-up/agent, under the floor 14336 MB)
+        stopped for disk octo-org/tool "actual organization job" in box-2 at 2026-12-24T05:26:58-08:00: free disk 2000 MB, under the stop line 5120 MB, and it had written 24 MB; run it again: gh run rerun 987654321 --failed --repo octo-org/tool
+        starting octo-org/app ru-linux "verify / linux" in box-1
+    disk_stop_boundary_e2e_test.go:364: $ runner-up status
+        place box-1 on box (tart, 2 cores, 4096 MB) free
+        place box-2 on box (tart, 2 cores, 4096 MB) free
+        starting octo-org/app ru-linux "verify / linux" in box-1
+    disk_stop_boundary_e2e_test.go:364: coordinator-1.log
+        time=2026-12-24T05:26:47.704-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=1 machines=1 places=2
+        time=2026-12-24T05:26:47.713-08:00 level=INFO msg="scale set session open" target=octo-org pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:26:47.714-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 assigned=false queued=2026-12-24T13:25:47Z
+        time=2026-12-24T05:26:47.719-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 assigned=false queued=2026-12-24T13:25:47Z
+        time=2026-12-24T05:26:47.943-08:00 level=INFO msg=placed place=box-1 machine=box repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 runner=runner-up-box-1-1798118807 waited=1m1s
+        time=2026-12-24T05:26:47.950-08:00 level=INFO msg=placed place=box-2 machine=box repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 runner=runner-up-box-2-1798118807 waited=1m1s
+        time=2026-12-24T05:26:58.158-08:00 level=WARN msg="the machine's free disk is under its floor; its places wait" machine=box freeMB=2000 floorMB=14336 path="/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineActualOrganizationJobLivelate=true1790657292/001/machine/runner-up/agent"
+        time=2026-12-24T05:26:58.631-08:00 level=WARN msg="the machine's free disk is 2000 MB, under its stop line 5120 MB, and this place's virtual machine wrote the most, 24 MB; stopping its running job" place=box-2 runner=runner-up-box-2-1798118807 repo=octo-org/app job="actual organization job"
+        time=2026-12-24T05:26:58.706-08:00 level=INFO msg="removed an unused runner" runner=runner-up-box-2-1798118807
+        time=2026-12-24T05:26:59.054-08:00 level=INFO msg="place finished" place=box-2 exit=0
+        time=2026-12-24T05:26:59.055-08:00 level=WARN msg="job stopped for free disk; run it again" place=box-2 machine=box runner=runner-up-box-2-1798118807 repo=octo-org/app job="actual organization job" run=0 freeMB=2000 stopLineMB=5120 writtenMB=24
+        time=2026-12-24T05:26:59.089-08:00 level=INFO msg="job started" repo=octo-org/tool job="actual organization job" run=987654321 runner=runner-up-box-2-1798118807 waited=-2562047h47m16.854775808s
+        time=2026-12-24T05:26:59.168-08:00 level=WARN msg="the machine's free disk is under its stop line, and no job was stopped" machine=box freeMB=2000 stopLineMB=5120 why="what its virtual machines wrote could not be read: no answer within 10s"
+        time=2026-12-24T05:26:59.180-08:00 level=INFO msg="runner-up stopping; running jobs carry on"
+        time=2026-12-24T05:26:59.180-08:00 level=INFO msg="scale set session closed" target=octo-org pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:26:59.181-08:00 level=INFO msg="scale set listeners stopped"
+    disk_stop_boundary_e2e_test.go:364: coordinator-2.log
+        time=2026-12-24T05:26:59.208-08:00 level=INFO msg="restored state" waiting=0 acquired=1 unused=0 resting=0 "resting places"=0
+        time=2026-12-24T05:26:59.374-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=1 machines=1 places=2
+        time=2026-12-24T05:26:59.388-08:00 level=INFO msg="scale set session open" target=octo-org pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:27:00.489-08:00 level=INFO msg="job started" repo=octo-org/tool job="actual organization job" run=987654321 runner=another-runner-rerunning-the-job waited=-2562047h47m16.854775808s
+        time=2026-12-24T05:27:01.036-08:00 level=INFO msg="runner-up stopping; running jobs carry on"
+        time=2026-12-24T05:27:01.037-08:00 level=INFO msg="scale set session closed" target=octo-org pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:27:01.037-08:00 level=INFO msg="scale set listeners stopped"
+    disk_stop_boundary_e2e_test.go:364: tart.log
+        1798118819 delete runner-up-box-2
+        1798118820 delete runner-up-box-1
+--- PASS: TestStopLineActualOrganizationJobLive (27.33s)
+    --- PASS: TestStopLineActualOrganizationJobLive/late=false (13.27s)
+    --- PASS: TestStopLineActualOrganizationJobLive/late=true (14.06s)
+=== RUN   TestStopLineProtectsRestingMachineLive
+    disk_stop_boundary_e2e_test.go:396: Busy disk reading gap=9.902036s; protected a resting machine in 7.448226167s, without waiting for the one-minute reachability probe.
+    disk_stop_boundary_e2e_test.go:397: $ runner-up status
+        place box-1 on box (tart, 2 cores, 4096 MB) busy (free disk 2000 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineProtectsRestingMachineLive3284057541/001/machine/runner-up/agent, under the floor 14336 MB)
+        place box-2 on box (tart, 2 cores, 4096 MB) busy (free disk 2000 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineProtectsRestingMachineLive3284057541/001/machine/runner-up/agent, under the floor 14336 MB)
+        place box-3 on box (docker, 2 cores, 4096 MB) busy (free disk 2000 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineProtectsRestingMachineLive3284057541/001/machine/runner-up/agent, under the floor 14336 MB)
+        waiting octo-org/app ru-linux "third place fails to connect" since 2026-12-24T05:26:13-08:00
+        stopped for disk octo-org/app "affected-journeys" in box-2 at 2026-12-24T05:27:20-08:00: free disk 2000 MB, under the stop line 5120 MB, and it had written 24 MB; run it again
+        starting octo-org/app ru-linux "verify / linux" in box-1
+        starting octo-org/app ru-linux "affected-journeys" in box-2
+    disk_stop_boundary_e2e_test.go:397: coordinator-1.log
+        time=2026-12-24T05:27:01.723-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=1 machines=1 places=2
+        time=2026-12-24T05:27:01.729-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:27:01.731-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 assigned=false queued=2026-12-24T13:26:01Z
+        time=2026-12-24T05:27:01.738-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 assigned=false queued=2026-12-24T13:26:01Z
+        time=2026-12-24T05:27:01.981-08:00 level=INFO msg=placed place=box-1 machine=box repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 runner=runner-up-box-1-1798118821 waited=1m1s
+        time=2026-12-24T05:27:01.986-08:00 level=INFO msg=placed place=box-2 machine=box repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 runner=runner-up-box-2-1798118821 waited=1m1s
+        time=2026-12-24T05:27:13.540-08:00 level=INFO msg="applied the changed setup" places=+box-3
+        time=2026-12-24T05:27:13.654-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job="third place fails to connect" request=999001 assigned=false queued=2026-12-24T13:26:13Z
+        time=2026-12-24T05:27:13.666-08:00 level=INFO msg=placed place=box-3 machine=box repo=octo-org/app pool=ru-linux job="third place fails to connect" request=999001 runner=runner-up-box-3-1798118833 waited=1m0s
+        time=2026-12-24T05:27:13.734-08:00 level=INFO msg="place finished" place=box-3 exit=3
+        time=2026-12-24T05:27:13.736-08:00 level=WARN msg="the machine's agent could not be reached; its places take no jobs until it answers" machine=box
+        time=2026-12-24T05:27:13.736-08:00 level=INFO msg="the runner ended before its job reached it; the job waits again" place=box-3 repo=octo-org/app job="third place fails to connect" runner=runner-up-box-3-1798118833
+        time=2026-12-24T05:27:13.739-08:00 level=INFO msg="removed an unused runner" runner=runner-up-box-3-1798118833
+        time=2026-12-24T05:27:20.826-08:00 level=WARN msg="the machine's free disk is under its floor; its places wait" machine=box freeMB=2000 floorMB=14336 path=/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineProtectsRestingMachineLive3284057541/001/machine/runner-up/agent
+        time=2026-12-24T05:27:20.896-08:00 level=WARN msg="the machine's free disk is 2000 MB, under its stop line 5120 MB, and this place's virtual machine wrote the most, 24 MB; stopping its running job" place=box-2 runner=runner-up-box-2-1798118821 repo=octo-org/app job=affected-journeys
+        time=2026-12-24T05:27:21.172-08:00 level=INFO msg="place finished" place=box-2 exit=0
+        time=2026-12-24T05:27:21.173-08:00 level=WARN msg="job stopped for free disk; run it again" place=box-2 machine=box runner=runner-up-box-2-1798118821 repo=octo-org/app job=affected-journeys run=0 freeMB=2000 stopLineMB=5120 writtenMB=24
+        time=2026-12-24T05:27:21.176-08:00 level=INFO msg="removed an unused runner" runner=runner-up-box-2-1798118821
+        time=2026-12-24T05:27:21.373-08:00 level=INFO msg="place finished" place=box-1 exit=0
+        time=2026-12-24T05:27:21.421-08:00 level=INFO msg="runner-up stopping; running jobs carry on"
+        time=2026-12-24T05:27:21.421-08:00 level=INFO msg="scale set session closed" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:27:21.421-08:00 level=INFO msg="scale set listeners stopped"
+    disk_stop_boundary_e2e_test.go:397: tart.log
+        1798118841 delete runner-up-box-2
+        1798118841 delete runner-up-box-1
+--- PASS: TestStopLineProtectsRestingMachineLive (20.32s)
+=== RUN   TestStopLineWaitingRemovalFailureLive
+    disk_stop_boundary_e2e_test.go:415: 24 MB waiting VM remained alive after local API returned 503; 8 MB started VM stopped instead.
+        $ runner-up status
+        place box-1 on box (tart, 2 cores, 4096 MB) busy (free disk 2000 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineWaitingRemovalFailureLive1454624857/001/machine/runner-up/agent, under the floor 14336 MB)
+        place box-2 on box (tart, 2 cores, 4096 MB) busy (job): octo-org/app "affected-journeys" waiting for its job
+        stopped for disk octo-org/app "verify / linux" in box-1 at 2026-12-24T05:27:35-08:00: free disk 2000 MB, under the stop line 5120 MB, and it had written 8 MB; run it again
+        starting octo-org/app ru-linux "verify / linux" in box-1
+        starting octo-org/app ru-linux "affected-journeys" in box-2
+    disk_stop_boundary_e2e_test.go:416: $ runner-up status
+        place box-1 on box (tart, 2 cores, 4096 MB) busy (free disk 2000 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineWaitingRemovalFailureLive1454624857/001/machine/runner-up/agent, under the floor 14336 MB)
+        place box-2 on box (tart, 2 cores, 4096 MB) busy (free disk 2000 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineWaitingRemovalFailureLive1454624857/001/machine/runner-up/agent, under the floor 14336 MB)
+        stopped for disk octo-org/app "verify / linux" in box-1 at 2026-12-24T05:27:35-08:00: free disk 2000 MB, under the stop line 5120 MB, and it had written 8 MB; run it again
+        starting octo-org/app ru-linux "verify / linux" in box-1
+        starting octo-org/app ru-linux "affected-journeys" in box-2
+    disk_stop_boundary_e2e_test.go:416: coordinator-1.log
+        time=2026-12-24T05:27:21.935-08:00 level=INFO msg="runner-up starting" version=dev targets=1 pools=1 machines=1 places=2
+        time=2026-12-24T05:27:21.940-08:00 level=INFO msg="scale set session open" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:27:21.940-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 assigned=false queued=2026-12-24T13:26:21Z
+        time=2026-12-24T05:27:21.942-08:00 level=INFO msg="job waiting" repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 assigned=false queued=2026-12-24T13:26:21Z
+        time=2026-12-24T05:27:22.160-08:00 level=INFO msg=placed place=box-1 machine=box repo=octo-org/app pool=ru-linux job="verify / linux" request=9101 runner=runner-up-box-1-1798118842 waited=1m0s
+        time=2026-12-24T05:27:22.172-08:00 level=INFO msg=placed place=box-2 machine=box repo=octo-org/app pool=ru-linux job=affected-journeys request=9102 runner=runner-up-box-2-1798118842 waited=1m0s
+        time=2026-12-24T05:27:32.178-08:00 level=WARN msg="the machine's free disk is under its floor; its places wait" machine=box freeMB=2000 floorMB=14336 path=/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineWaitingRemovalFailureLive1454624857/001/machine/runner-up/agent
+        time=2026-12-24T05:27:35.699-08:00 level=WARN msg="the machine's free disk is 2000 MB, under its stop line 5120 MB, and this place's virtual machine wrote the most, 24 MB; could not remove it from its scale set, so it keeps its place until GitHub answers" place=box-2 runner=runner-up-box-2-1798118842 err="request DELETE http://127.0.0.1:59924/tenant/_apis/distributedtask/pools/0/agents/2?api-version=6.0-preview failed(status=\"503 Service Unavailable\"): unexpected status code: 503: : synthetic removal outage"
+        time=2026-12-24T05:27:35.699-08:00 level=WARN msg="the machine's free disk is 2000 MB, under its stop line 5120 MB, and this place's virtual machine wrote the most, 8 MB; stopping its running job" place=box-1 runner=runner-up-box-1-1798118842 repo=octo-org/app job="verify / linux"
+        time=2026-12-24T05:27:35.705-08:00 level=INFO msg="removed an unused runner" runner=runner-up-box-1-1798118842
+        time=2026-12-24T05:27:36.060-08:00 level=INFO msg="place finished" place=box-1 exit=0
+        time=2026-12-24T05:27:36.060-08:00 level=WARN msg="job stopped for free disk; run it again" place=box-1 machine=box runner=runner-up-box-1-1798118842 repo=octo-org/app job="verify / linux" run=0 freeMB=2000 stopLineMB=5120 writtenMB=8
+        time=2026-12-24T05:27:36.798-08:00 level=INFO msg="place finished" place=box-2 exit=0
+        time=2026-12-24T05:27:36.868-08:00 level=INFO msg="runner-up stopping; running jobs carry on"
+        time=2026-12-24T05:27:36.869-08:00 level=INFO msg="scale set session closed" target=octo-org/app pool=ru-linux scaleSetId=7
+        time=2026-12-24T05:27:36.870-08:00 level=INFO msg="scale set listeners stopped"
+    disk_stop_boundary_e2e_test.go:416: tart.log
+        1798118855 delete runner-up-box-1
+        1798118856 delete runner-up-box-2
+--- PASS: TestStopLineWaitingRemovalFailureLive (15.44s)
+=== RUN   TestStopLineExcludesBorrowAndOtherProgramsLive
+    disk_stop_boundary_e2e_test.go:475: 32 MB borrow and 32 MB owner's VM spared; 8 MB eligible VM stopped; Docker job remains alive.
+        $ runner-up status
+        place box-1 on box (tart, 2 cores, 4096 MB) busy (borrow): borrow "same label" since 2026-12-24T05:27:37-08:00
+        place box-2 on box (tart, 2 cores, 4096 MB) busy (free disk 2000 MB at /var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineExcludesBorrowAndOtherProgramsLive1375229922/001/machine/runner-up/agent, under the floor 14336 MB)
+        place box-3 on box (docker, 2 cores, 4096 MB) busy (job): octo-org/app "affected-journeys" running
+        stopped for disk octo-org/app "build" in box-2 at 2026-12-24T05:27:48-08:00: free disk 2000 MB, under the stop line 5120 MB, and it had written 8 MB; run it again
+        starting octo-org/app ru-linux "verify / linux" in box-2
+        starting octo-org/app ru-linux "affected-journeys" in box-3
+        
+        Borrow CLI:
+        borrow: granted box-1 (2 cores, 4096 MB), VM runner-up-box-1; limit 1h0m0s
+        place=box-1 vm=runner-up-box-1
+--- PASS: TestStopLineExcludesBorrowAndOtherProgramsLive (23.90s)
+=== RUN   TestStopLineStopsTheLargestVirtualMacLive
+    disk_stop_e2e_test.go:157: $ runner-up status
+        place box-1 on box (tart, 2 cores, 4096 MB) busy (job): octo-org/app "verify / linux" running
+        place box-2 on box (tart, 2 cores, 4096 MB) free
+        stopped for disk octo-org/app "affected-journeys" in box-2 at 2026-12-24T05:28:14-08:00: free disk 2000 MB, under the stop line 5120 MB, and it had written 24 MB; run it again: gh run rerun 39372831799 --failed --repo octo-org/app
+        starting octo-org/app ru-linux "verify / linux" in box-1
+    disk_stop_e2e_test.go:166: time=2026-12-24T05:28:14.505-08:00 level=WARN msg="the machine's free disk is under its floor; its places wait" machine=box freeMB=2000 floorMB=14336 path=/var/folders/5x/4nqprlbx0518k3ybcb1sz6gr0000gn/T/TestStopLineStopsTheLargestVirtualMacLive18786952/001/machine/runner-up/agent
+    disk_stop_e2e_test.go:166: time=2026-12-24T05:28:14.545-08:00 level=WARN msg="the machine's free disk is 2000 MB, under its stop line 5120 MB, and this place's virtual machine wrote the most, 24 MB; stopping its running job" place=box-2 runner=runner-up-box-2-1798118884 repo=octo-org/app job=affected-journeys
+    disk_stop_e2e_test.go:166: time=2026-12-24T05:28:14.817-08:00 level=WARN msg="job stopped for free disk; run it again" place=box-2 machine=box runner=runner-up-box-2-1798118884 repo=octo-org/app job=affected-journeys run=39372831799 freeMB=2000 stopLineMB=5120 writtenMB=24
+    disk_stop_e2e_test.go:166: time=2026-12-24T05:28:14.871-08:00 level=WARN msg="the machine's free disk is under its stop line, and no job was stopped" machine=box freeMB=2000 stopLineMB=5120 why="what its virtual machines wrote could not be read: no answer within 10s"
+--- PASS: TestStopLineStopsTheLargestVirtualMacLive (15.63s)
+PASS
+ok  	github.com/kunchenguid/runner-up/cmd	285.387s

@@ -1,0 +1,8 @@
+=== RUN   TestVMDisksCountsOnlyWhatEachMachineWrote
+    vmdisk_unix_test.go:95: $ runner-up agent vm-disks (1 GB sparse clones with 8 MB and 24 MB private writes, plus an unrelated VM)
+        {"mac-1":{"writtenMB":8,"freeMB":95386},"mac-2":{"writtenMB":24,"freeMB":95386}}
+=== RUN   TestVMDisksCountsOnlyWhatEachMachineWrote/a_folder_that_cannot_be_entered
+--- PASS: TestVMDisksCountsOnlyWhatEachMachineWrote (1.47s)
+    --- PASS: TestVMDisksCountsOnlyWhatEachMachineWrote/a_folder_that_cannot_be_entered (0.02s)
+PASS
+ok  	github.com/kunchenguid/runner-up/internal/agent	1.668s
