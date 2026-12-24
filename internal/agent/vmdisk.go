@@ -38,7 +38,8 @@ func vmDiskFiles(stateDir string) (map[string]string, error) {
 }
 
 // diskFilesIn finds file in each folder of root whose name begins with
-// prefix, by the rest of the folder's name.
+// prefix, by the rest of the folder's name. A folder is left out only when it
+// holds no such file: the coordinator takes a disk not named here as deleted.
 func diskFilesIn(root, prefix, file string) (map[string]string, error) {
 	entries, err := os.ReadDir(root)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -47,10 +48,18 @@ func diskFilesIn(root, prefix, file string) (map[string]string, error) {
 	found := map[string]string{}
 	for _, e := range entries {
 		place, ok := strings.CutPrefix(e.Name(), prefix)
-		path := filepath.Join(root, e.Name(), file)
-		if _, err := os.Stat(path); ok && err == nil {
-			found[place] = path
+		if !ok || !e.IsDir() {
+			continue
 		}
+		path := filepath.Join(root, e.Name(), file)
+		_, err := os.Stat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		found[place] = path
 	}
 	return found, nil
 }

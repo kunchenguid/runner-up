@@ -16,7 +16,9 @@ import (
 // Intent (README, "Free-disk stop line"; a Mac's disk filled while its job's
 // virtual machine, whose disk file always reads 140 GB long, wrote 15 GB): the
 // agent says what deleting each place's virtual machine gives back, which is
-// what the machine wrote, not its disk's length or the image it shares.
+// what the machine wrote, not its disk's length or the image it shares. The
+// coordinator takes a place left out as one whose disk is gone and may stop
+// another job, so a disk the agent cannot look for fails the whole reading.
 func TestVMDisksCountsOnlyWhatEachMachineWrote(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the agent as a program")
@@ -73,9 +75,20 @@ func TestVMDisksCountsOnlyWhatEachMachineWrote(t *testing.T) {
 		wrote(filepath.Join(other, "disk.img"), 1)
 	}
 
-	cmd := testrun.Command(t, runnerUpWithFakeRunner(t), "agent", "vm-disks")
-	cmd.Env = append(os.Environ(), "XDG_STATE_HOME="+dir, "TART_HOME="+filepath.Join(dir, "tart"))
-	out, err := cmd.Output()
+	// Files beside the machines' folders, one named as a place's machine is.
+	machines, stray := filepath.Join(dir, "runner-up", "agent", "places"), "stray"
+	if runtime.GOOS == "darwin" {
+		machines, stray = filepath.Join(dir, "tart", "vms"), "runner-up-stray"
+	}
+	wrote(filepath.Join(machines, ".DS_Store"), 1)
+	wrote(filepath.Join(machines, stray), 1)
+
+	read := func() ([]byte, error) {
+		cmd := testrun.Command(t, runnerUpWithFakeRunner(t), "agent", "vm-disks")
+		cmd.Env = append(os.Environ(), "XDG_STATE_HOME="+dir, "TART_HOME="+filepath.Join(dir, "tart"))
+		return cmd.Output()
+	}
+	out, err := read()
 	if err != nil {
 		t.Fatalf("agent vm-disks: %v", err)
 	}
@@ -92,4 +105,18 @@ func TestVMDisksCountsOnlyWhatEachMachineWrote(t *testing.T) {
 			t.Errorf("%s reads %+v, want %d MB written and its volume's free space", id, d, want)
 		}
 	}
+
+	t.Run("a folder that cannot be entered", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root enters every folder")
+		}
+		folder := filepath.Dir(disk("mac-2"))
+		if err := os.Chmod(folder, 0); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chmod(folder, 0o700)
+		if out, err := read(); err == nil {
+			t.Fatalf("read %s without mac-2, want a failed reading", out)
+		}
+	})
 }
