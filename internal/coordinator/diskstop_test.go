@@ -4,6 +4,7 @@ package coordinator
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -127,6 +128,14 @@ func (g *guarded) pass() {
 	g.svc.Place(context.Background())
 }
 
+// begins is GitHub's message that runner started job of workflow run id, in the
+// repository and scale set of run.
+func (g *guarded) begins(run PlaceRun, runner, job string, id int64) {
+	owner, repo, _ := strings.Cut(run.Repo, "/")
+	g.svc.Handle(run.Target, run.Pool, &scaleset.RunnerScaleSetMessage{JobStartedMessages: []*scaleset.JobStarted{{RunnerName: runner,
+		JobMessageBase: scaleset.JobMessageBase{OwnerName: owner, RepositoryName: repo, JobDisplayName: job, WorkflowRunID: id}}}})
+}
+
 func (g *guarded) wantStopped(when string, ids ...string) {
 	g.t.Helper()
 	if !slices.Equal(g.launcher.stopped, ids) {
@@ -232,6 +241,38 @@ func TestStopLineLeavesJobsItDoesNotCover(t *testing.T) {
 	}
 }
 
+// Intent (VISION.md: a running job keeps the setup it started with): a setup
+// change of a place's provider while its job runs neither puts that job under
+// the line, even with an old machine's disk still listed for the place, nor
+// takes it out, and the stopped machine's disk is deleted as what it is.
+func TestStopLineCoversAJobByTheProviderItStartedWith(t *testing.T) {
+	for _, tc := range []struct{ started, now, stops, cleaned string }{
+		{config.ProviderDocker, config.ProviderKVM, "mac-vm1", "mac tart mac-vm1"},
+		{config.ProviderKVM, config.ProviderDocker, "mac-vm2", "mac kvm mac-vm2"},
+	} {
+		t.Run(tc.started+" now "+tc.now, func(t *testing.T) {
+			dir := t.TempDir()
+			with := func(provider string) *config.Config {
+				cfg := guardMac(dir, stopLine)
+				p := &cfg.Machines[0].Places[1]
+				p.Provider, p.Image = provider, map[string]string{config.ProviderKVM: "/images/ubuntu.qcow2"}[provider]
+				return cfg
+			}
+			g := newGuardedOn(t, with(tc.started), loadFixture(t, "waiting-jobs.json"))
+			reload(t, g.svc, with(tc.now))
+			g.left[tc.stops] = true
+			g.fall(2000, 3000, 15000)
+			g.pass()
+			g.wantStopped("under the line", tc.stops)
+			g.launcher.finish(t, tc.stops)
+			g.pass()
+			if !slices.Equal(g.cleaned, []string{tc.cleaned}) {
+				t.Fatalf("cleaned %v, want %s once", g.cleaned, tc.cleaned)
+			}
+		})
+	}
+}
+
 // Intent (VISION.md: "runner-up removes a runner from its scale set before it
 // stops the runner"): a runner still waiting for its job leaves GitHub first,
 // and its job waits again rather than being lost. While GitHub does not
@@ -280,14 +321,9 @@ func TestStoppedJobStaysMarkedUntilItRunsAgain(t *testing.T) {
 	if err := config.ReadJSON(filepath.Join(g.cfg.PlaceDir("mac-vm2"), "last-place.json"), &run); err != nil {
 		t.Fatal(err)
 	}
-	begins := func(runner, job string, id int64) {
-		owner, repo, _ := strings.Cut(run.Repo, "/")
-		g.svc.Handle(run.Target, run.Pool, &scaleset.RunnerScaleSetMessage{JobStartedMessages: []*scaleset.JobStarted{{RunnerName: runner,
-			JobMessageBase: scaleset.JobMessageBase{OwnerName: owner, RepositoryName: repo, JobDisplayName: job, WorkflowRunID: id}}}})
-	}
-	begins(run.RunnerName, run.JobName, 5151)
-	begins("runner-up-mac-vm1-9", "another job", 5151)
-	begins("runner-up-mac-vm1-9", run.JobName, 5152)
+	g.begins(run, run.RunnerName, run.JobName, 5151)
+	g.begins(run, "runner-up-mac-vm1-9", "another job", 5151)
+	g.begins(run, "runner-up-mac-vm1-9", run.JobName, 5152)
 	if d := g.svc.diskStopped; len(d) != 1 || d[0].WorkflowRunID != 5151 {
 		t.Fatalf("kept %+v, want the job of run 5151", d)
 	}
@@ -295,9 +331,40 @@ func TestStoppedJobStaysMarkedUntilItRunsAgain(t *testing.T) {
 	if line := g.svc.diskStopped[0].Line(); !strings.HasSuffix(line, want) {
 		t.Fatalf("status says %q, want it to end %q", line, want)
 	}
-	begins("runner-up-mac-vm1-10", run.JobName, 5151)
+	g.begins(run, "runner-up-mac-vm1-10", run.JobName, 5151)
 	if len(g.svc.diskStopped) != 0 {
 		t.Fatalf("still marked once it ran again: %+v", g.svc.diskStopped)
+	}
+}
+
+// Intent (README, "Free-disk stop line": status lists the lost job until a
+// runner starts it again): the agent may take minutes to delete the stopped
+// machine, and the job may run again elsewhere before the place lets go. It is
+// then not listed at all, while another job, or another run's, changes nothing.
+func TestALostJobThatRanAgainBeforeItsPlaceLetGoIsNotListed(t *testing.T) {
+	for _, tc := range []struct {
+		name, job string
+		id        int64
+		listed    int
+	}{
+		{"the job runs again", "", 5151, 0},
+		{"another job of the run starts", "another job", 5151, 1},
+		{"the job of another run starts", "", 5152, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newGuarded(t, stopLine)
+			run, _ := readPlaceRun(g.cfg, "mac-vm2")
+			g.begins(run, run.RunnerName, run.JobName, 5151)
+			g.fall(2000, 3000, 15000)
+			g.pass()
+			g.wantStopped("under the line", "mac-vm2")
+			g.begins(run, "runner-up-mac-vm1-9", cmp.Or(tc.job, run.JobName), tc.id)
+			g.launcher.finish(t, "mac-vm2")
+			g.svc.Tidy(context.Background())
+			if len(g.svc.diskStopped) != tc.listed {
+				t.Fatalf("lists %+v, want %d", g.svc.diskStopped, tc.listed)
+			}
+		})
 	}
 }
 

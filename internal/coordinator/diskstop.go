@@ -65,8 +65,8 @@ func ReadVMDisks(ctx context.Context, m config.Machine) (map[string]agent.VMDisk
 // DiskOwed is a place stopped under its machine's stop line whose disk is not
 // known to be gone.
 type DiskOwed struct {
-	// Place is as the setup had it at the stop, which is how the disk is found
-	// and deleted whatever the setup has made of the place since.
+	// Place is the place as its stopped run had it, which is how the disk is
+	// found and deleted whatever the setup has made of the place since.
 	Place config.Place `json:"place"`
 	// Runner is the stopped one.
 	Runner string `json:"runner"`
@@ -143,8 +143,9 @@ func stopOrder(runs []guardedRun) []guardedRun {
 
 // guardedRuns reads machine m's running places for its stop line. The line
 // is the lower of the setup's now and the one the job started under, so a
-// setup change can spare a running job but never cost it. A borrow is the
-// owner's own command, and no line covers it.
+// setup change can spare a running job but never cost it. Each place has the
+// provider its run was launched with. A borrow is the owner's own command, and
+// no line covers it.
 func (v *snapshot) guardedRuns(m config.Machine) []guardedRun {
 	var out []guardedRun
 	for _, p := range v.livePlaces(m.Name, "") {
@@ -152,6 +153,7 @@ func (v *snapshot) guardedRuns(m config.Machine) []guardedRun {
 		if !st.hasRun {
 			continue
 		}
+		p.Provider = st.run.Provider
 		r := guardedRun{place: p, run: st.run,
 			ending: st.run.DiskStop != nil || st.run.LimitSeconds > 0 || v.s.stopping[st.run.RunnerName] || v.s.givenUp[st.run.RunnerName]}
 		if st.run.BorrowID == "" && p.VMDisk() {
@@ -348,6 +350,12 @@ func (s *Service) sayLowDiskLocked(m config.Machine, why string) {
 		"freeMB", free, "stopLineMB", m.StopBelowFreeDiskMB, "why", why)
 }
 
+// diskStoppedOf is the job of place p's run, which a stop line stopped.
+func diskStoppedOf(p config.Place, run PlaceRun) DiskStopped {
+	return DiskStopped{DiskStop: *run.DiskStop, Place: p.ID, Machine: p.Machine, Runner: run.RunnerName, Repo: cmp.Or(run.RanRepo, run.Repo),
+		Job: cmp.Or(run.RanJob, run.JobName), WorkflowRunID: run.WorkflowRunID}
+}
+
 // noteDiskStopLocked keeps the job of place p's ended run, if a stop line
 // cost it, as retireLocked finds it.
 func (s *Service) noteDiskStopLocked(p config.Place, run PlaceRun) {
@@ -359,8 +367,7 @@ func (s *Service) noteDiskStopLocked(p config.Place, run PlaceRun) {
 	if !run.DiskStop.LostJob || slices.ContainsFunc(s.diskStopped, func(d DiskStopped) bool { return d.Runner == run.RunnerName }) {
 		return
 	}
-	d := DiskStopped{DiskStop: *run.DiskStop, Place: p.ID, Machine: p.Machine, Runner: run.RunnerName, Repo: cmp.Or(run.RanRepo, run.Repo),
-		Job: cmp.Or(run.RanJob, run.JobName), WorkflowRunID: run.WorkflowRunID}
+	d := diskStoppedOf(p, run)
 	s.diskStopped = append(s.diskStopped, d)
 	s.Log.Warn("job stopped for free disk; run it again", "place", d.Place, "machine", d.Machine, "runner", d.Runner,
 		"repo", d.Repo, "job", d.Job, "run", d.WorkflowRunID, "freeMB", d.FreeMB, "stopLineMB", d.LineMB, "writtenMB", d.WrittenMB)
@@ -369,17 +376,32 @@ func (s *Service) noteDiskStopLocked(p config.Place, run PlaceRun) {
 
 // noteDiskStopRunLocked reads GitHub's message that a job started: it names
 // the lost job, and its run, of a runner stopped before the message came, and a
-// lost job started on another runner is no longer lost.
+// lost job started on another runner is no longer lost, even while the stopped
+// one still holds its place.
 func (s *Service) noteDiskStopRunLocked(target string, m *scaleset.JobStarted) {
 	for i := range s.diskStopped {
 		if d := &s.diskStopped[i]; d.Runner == m.RunnerName && d.WorkflowRunID == 0 {
 			d.Repo, d.Job, d.WorkflowRunID = repoOf(target, m.JobMessageBase), m.JobDisplayName, m.WorkflowRunID
 		}
 	}
-	s.diskStopped = slices.DeleteFunc(s.diskStopped, func(d DiskStopped) bool {
+	again := func(d DiskStopped) bool {
 		return d.Runner != m.RunnerName && d.WorkflowRunID > 0 && d.WorkflowRunID == m.WorkflowRunID &&
 			d.Repo == repoOf(target, m.JobMessageBase) && d.Job == m.JobDisplayName
-	})
+	}
+	s.diskStopped = slices.DeleteFunc(s.diskStopped, again)
+	for _, p := range s.placesLocked() {
+		run, ok := readPlaceRun(s.Cfg, p.ID)
+		if !ok || run.DiskStop == nil || !again(diskStoppedOf(p, run)) {
+			continue
+		}
+		if err := updatePlaceRun(s.Cfg, p.ID, func(run *PlaceRun) {
+			if run.DiskStop != nil {
+				run.DiskStop.LostJob = false
+			}
+		}); err != nil {
+			s.Log.Warn("could not record that the job stopped for disk runs again", "place", p.ID, "err", err)
+		}
+	}
 }
 
 func (s *Service) forgetDiskStopsLocked(before time.Time) {
