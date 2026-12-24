@@ -241,17 +241,11 @@ func updateProgram(cfg *config.Config, configPath string, w, errw io.Writer) int
 // status prints each place, the drains and the waiting jobs, for a person or
 // a check.
 func status(cfg *config.Config, w io.Writer) int {
-	svc := &coordinator.Service{Cfg: cfg, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	var st coordinator.SavedState
 	saved := config.ReadJSON(filepath.Join(cfg.StateDir, "state.json"), &st) == nil
-	// The coordinator's latest free-memory, free-disk and check readings say
-	// why a place waits under its machine's floors, or rests on its check.
-	svc.Memory = st.Memory
-	svc.Disk = st.Disk
-	svc.Checks = st.Checks
-	if st.Outage != nil {
-		svc.Outage = *st.Outage
-	}
+	// Restore machine readings and departed places, whose live runners still
+	// reserve room even though the setup no longer lists their places.
+	svc := coordinator.NewStatusService(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), st)
 	drains := coordinator.Drains(cfg)
 	drainedFor := map[string]string{}
 	for _, d := range slices.Backward(drains) {

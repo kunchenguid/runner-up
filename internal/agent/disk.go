@@ -8,9 +8,8 @@ import (
 	"runtime"
 )
 
-// Disk is a machine's free disk as its agent reads it, for the floor its
-// owner keeps free (config.Machine.MinFreeDiskMB). It is a reading, not a
-// size: the coordinator only holds places back by it.
+// Disk is a machine's free disk as its agent reads it. It is a reading,
+// not a size: see README.md, "Free-disk floor", for how it gates new starts.
 type Disk struct {
 	// FreeMB is the least space an ordinary process may still write among
 	// the volumes checked by diskFolders.

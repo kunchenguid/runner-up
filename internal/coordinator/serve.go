@@ -67,10 +67,8 @@ func Serve(ctx context.Context, cfg *config.Config, o ServeOptions) int {
 		return 1
 	}
 	up.Service = svc
-	// Each reader is used only while the setup needs it: label and workflow
-	// reads while an order rule does, VM reads of the Macs with tart places,
-	// free-memory and free-disk reads of the machines with a floor, check reads
-	// of the machines that keep one.
+	// Each reader decides when it is needed: order rules, VM slots,
+	// placement headroom (memfloor.go, diskfloor.go), or machine checks.
 	if o.API != nil {
 		svc.RunReader = o.API.RunClosed
 		svc.LabelReader = o.API.PullLabels

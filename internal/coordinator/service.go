@@ -57,8 +57,8 @@ type SavedState struct {
 	// Memory is the latest free-memory reading of each machine with a
 	// floor, by name, for runner-up status (memfloor.go).
 	Memory map[string]MemoryReading `json:"memory,omitempty"`
-	// Disk is the latest free-disk reading of each machine with a disk
-	// floor, by name, for runner-up status (diskfloor.go).
+	// Disk is the latest reading by machine for runner-up status; see
+	// diskfloor.go for when free disk counts.
 	Disk map[string]DiskReading `json:"disk,omitempty"`
 	// Checks is the latest reading of each machine's own check, by name, for
 	// runner-up status (check.go).
@@ -82,7 +82,7 @@ type departedPlace struct {
 //     started, and what it still owes them and their places
 //   - machines (reach.go, vmlimit.go, memfloor.go, diskfloor.go, check.go,
 //     outage.go): which machines rest, which macOS VMs each Mac runs, the free
-//     memory and disk of each machine with a floor, what each machine's check
+//     memory and disk readings that gate placement, what each machine's check
 //     says, and GitHub's latest reported status
 //   - reads (reads.go, closedruns.go): what it read from GitHub's API for the
 //     order rules and about quiet runs
@@ -173,12 +173,7 @@ func NewService(cfg *config.Config, log *slog.Logger, launcher Launcher) (*Servi
 				s.unreachable[name] = since
 			}
 		}
-		for _, d := range st.Departed {
-			d.Place.Machine = d.Machine
-			if q, ok := cfg.Place(d.Place.ID); !ok || q.Machine != d.Machine {
-				s.departed[d.Place.ID] = d.Place
-			}
-		}
+		s.restoreDeparted(st)
 		for id, r := range st.FailedStarts {
 			if _, ok := cfg.Place(id); ok {
 				s.failedStarts[id] = r
@@ -191,6 +186,30 @@ func NewService(cfg *config.Config, log *slog.Logger, launcher Launcher) (*Servi
 		return nil, err
 	}
 	return s, nil
+}
+
+// NewStatusService restores the read-only placement view used by status.
+// Departed places still hold their launch-time resources while their locks
+// are held, even though the current setup no longer lists them. Unlike
+// NewService, this does not prepare folders or start coordinator bookkeeping.
+func NewStatusService(cfg *config.Config, log *slog.Logger, st SavedState) *Service {
+	s := &Service{Cfg: cfg, Log: log}
+	s.Memory, s.Disk, s.Checks = st.Memory, st.Disk, st.Checks
+	if st.Outage != nil {
+		s.Outage = *st.Outage
+	}
+	s.departed = map[string]config.Place{}
+	s.restoreDeparted(st)
+	return s
+}
+
+func (s *Service) restoreDeparted(st SavedState) {
+	for _, d := range st.Departed {
+		d.Place.Machine = d.Machine
+		if q, ok := s.Cfg.Place(d.Place.ID); !ok || q.Machine != d.Machine {
+			s.departed[d.Place.ID] = d.Place
+		}
+	}
 }
 
 func (s *Service) statePath() string { return filepath.Join(s.Cfg.StateDir, "state.json") }

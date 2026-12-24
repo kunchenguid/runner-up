@@ -187,8 +187,8 @@ func AgentMain(args []string) int {
 		fmt.Println(string(b))
 		return 0
 	case "disk":
-		// The disk free here, for the coordinator's check against the
-		// machine's free-disk floor.
+		// The disk free here, for the coordinator's placement headroom
+		// (README.md, "Free-disk floor").
 		d, err := readDisk(diskFolders(filepath.Join(config.DefaultStateDir(), "agent")), volumeFreeBytes)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)

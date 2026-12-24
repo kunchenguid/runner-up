@@ -770,9 +770,9 @@ free disk >= minFreeDiskMB + what its running places reserve + the job's diskMB
 - **What its running places reserve** is the `diskMB` of each running job's
   pool, as it was when the job started, held whole until the job ends. The
   agent reads the volume, not what each job has written so far, so a job's
-  own writes count twice while it runs: a second large job waits until the
-  first ends unless the disk has room for both from the start. A job whose
-  pool sets no `diskMB` needs nothing beyond the floor.
+  own writes count twice while it runs: a second large job may wait even
+  after the first has written most of its need. A job whose pool sets no
+  `diskMB` needs nothing beyond the floor.
 - **Below what a job needs** the place counts as busy for it: the job waits
   at GitHub holding nothing, and the first-ranked such job keeps room on one
   machine, as it does for cores and memory: jobs behind it start there only
