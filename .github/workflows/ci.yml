@@ -46,8 +46,10 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # Disk-monitoring E2E tests exercise real polling intervals; the serial
+      # command package can exceed Go's default ten-minute package timeout.
       - name: Test
-        run: go test ./...
+        run: go test -timeout=20m ./...
 
       - name: Build
         run: go build -o runner-up${{ matrix.os == 'windows-latest' && '.exe' || '' }} .

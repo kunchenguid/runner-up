@@ -179,6 +179,9 @@ func TestStopLineReclamationBoundaryLive(t *testing.T) {
 	if !alive(pids["box-1"]) {
 		t.Fatal("second job stopped before disk was confirmed gone")
 	}
+	// Deletion, inventory confirmation, and the next eligible disk reading
+	// span separate monitoring intervals. Bound each transition separately.
+	e.eventually("inventory confirms retained disk is gone", func() bool { return len(e.saved().DiskOwed) == 0 })
 	e.eventually("continued low disk eventually stops remaining job", func() bool { return len(e.saved().DiskStopped) == 2 })
 	if time.Since(deleted) < 8*time.Second {
 		t.Fatal("second stop used a reading from before reclamation")
