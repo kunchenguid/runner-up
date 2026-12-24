@@ -183,11 +183,44 @@ func TestPoolDiskNeedIsHeldThroughARestart(t *testing.T) {
 	h.launcher.finish(t, "mac-real")
 }
 
+// Intent (README, "Free-disk floor": a running job's need is "as it was when
+// the job started, held whole until the job ends"): a running job's need is
+// held until it ends, whatever the setup says meanwhile. On a Mac with no
+// floor, a setup change that drops every pool's need while signing runs still
+// keeps the build out of the room signing may write, until signing ends.
+func TestPoolDiskNeedIsHeldAfterTheSetupDropsEveryNeed(t *testing.T) {
+	f := loadFixture(t, "release-mac-pair.json")
+	cfg := releaseMac(t.TempDir())
+	cfg.Machines[0].MinFreeDiskMB = 0
+	h := newHarness(t, cfg, newFakeLauncher(), map[string]*fakeSet{})
+	h.now = f.Now
+	disk := macDisk(signDiskMB)
+	h.svc.DiskReader = disk.read
+	h.feed(f)
+	h.want(map[string]string{"mac-real": releaseSign})
+
+	next := releaseMac(cfg.StateDir)
+	next.Machines[0].MinFreeDiskMB = 0
+	next.Pools[0].DiskMB, next.Pools[1].DiskMB = 0, 0
+	reload(t, h.svc, next)
+	disk.setMac(signDiskMB - 1)
+	h.later()
+	h.want(map[string]string{"mac-real": releaseSign})
+	want := BusyReason("free disk 12287 MB at /Users/ci/.tart, under 12288 MB its places reserve")
+	if _, why := h.svc.PlaceBusyFor(next.Machines[0].Places[0], "ru-mac-release-build"); why != want {
+		t.Fatalf("mac-vm1 reads %q after the setup change, want %q", why, want)
+	}
+
+	h.finishAndPlace("mac-real")
+	h.want(map[string]string{"mac-vm1": releaseBuild})
+	h.launcher.finish(t, "mac-vm1")
+}
+
 // Intent (README, "Free-disk floor": "A machine is read only when it sets a
-// floor or one of its places serves a pool with diskMB"): a Mac with no
-// floor whose place serves a pool with a need is read, and its job waits
-// until a reading shows room; the need alone, with no floor, is what it
-// holds.
+// floor, one of its places serves a pool with diskMB, or a job running on it
+// still holds the need it started with"): a Mac with no floor whose place
+// serves a pool with a need is read, and its job waits until a reading shows
+// room; the need alone, with no floor, is what it holds.
 func TestPoolDiskIsReadWithoutAFloor(t *testing.T) {
 	f := loadFixture(t, "release-mac-pair.json")
 	cfg := releaseMac(t.TempDir())

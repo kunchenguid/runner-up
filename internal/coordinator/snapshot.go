@@ -104,7 +104,7 @@ func (v *snapshot) views() []plan.PlaceView {
 func (v *snapshot) headroom() map[string]plan.Headroom {
 	out := map[string]plan.Headroom{}
 	for _, m := range v.s.Cfg.Machines {
-		floor, disk := m.MinAvailableMemoryMB > 0, v.s.Cfg.CountsDisk(m)
+		floor, disk := m.MinAvailableMemoryMB > 0, v.countsDisk(m)
 		if m.Cores == 0 && m.MemoryMB == 0 && !floor && !disk {
 			continue
 		}

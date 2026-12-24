@@ -797,10 +797,11 @@ than the machine can ever free keeps that pool's jobs waiting, and, while one
 is first in line, the machine's other jobs too. The coordinator reads the
 machine on the [free-memory floor's cadence](#free-memory-floor), and only
 while one of its places is free and the machine does not rest. A machine is
-read only when it sets a floor or one of its places serves a pool with
-`diskMB`, and only on Linux and macOS: `check-config` rejects both on a
-Windows machine. For example, a Mac keeps 14 GB free for its owner with,
-beside its `places`:
+read only when it sets a floor, one of its places serves a pool with
+`diskMB`, or a job running on it still holds the need it started with, and
+only on Linux and macOS: `check-config` rejects both settings on a Windows
+machine. For example, a Mac keeps 14 GB free for its owner with, beside its
+`places`:
 
 ```json
 {"name": "mac", "cores": 14, "memoryMB": 65536, "minFreeDiskMB": 14336}

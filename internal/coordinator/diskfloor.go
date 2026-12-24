@@ -57,7 +57,7 @@ func ReadDisk(ctx context.Context, m config.Machine) (agent.Disk, error) {
 }
 
 // refreshDisk reads the free disk of every machine whose free disk counts
-// (config.Config.CountsDisk) and that has a free place, at most every
+// (snapshot.countsDisk) and that has a free place, at most every
 // memReadEvery each, outside the queue lock, all at once within
 // memReadBudget. It logs a reading that fails, once until it fails
 // differently or succeeds again, and the floor holding a machine's places
@@ -67,12 +67,13 @@ func (s *Service) refreshDisk(ctx context.Context) {
 		return
 	}
 	s.mu.Lock()
-	// A machine whose free disk the setup no longer counts keeps no reading.
-	maps.DeleteFunc(s.Disk, func(name string, _ DiskReading) bool { return !s.Cfg.CountsDisk(s.Cfg.Machine(name)) })
+	v := s.snapshotLocked()
+	// A machine whose free disk no longer counts keeps no reading.
+	maps.DeleteFunc(s.Disk, func(name string, _ DiskReading) bool { return !v.countsDisk(s.Cfg.Machine(name)) })
 	now := s.now()
 	var due []config.Machine
 	for _, m := range s.Cfg.Machines {
-		if !s.Cfg.CountsDisk(m) || now.Sub(s.Disk[m.Name].At) < memReadEvery || s.restingLocked(m.Name) {
+		if !v.countsDisk(m) || now.Sub(s.Disk[m.Name].At) < memReadEvery || s.restingLocked(m.Name) {
 			continue
 		}
 		if slices.ContainsFunc(m.Places, func(p config.Place) bool { return !s.runnerAlive(p.ID) }) {
@@ -138,6 +139,14 @@ func (v *snapshot) diskFloor(m config.Machine, except string) diskFloor {
 	return f
 }
 
+// countsDisk says whether machine m's free disk holds its places back: the
+// setup counts it (config.Config.CountsDisk), or one of its running places
+// still holds a need the setup has since dropped.
+func (v *snapshot) countsDisk(m config.Machine) bool {
+	return v.s.Cfg.CountsDisk(m) ||
+		slices.ContainsFunc(v.livePlaces(m.Name, ""), func(q config.Place) bool { return v.diskHeld(q) > 0 })
+}
+
 // diskHeld is the free disk running place q needs, frozen in its place.json
 // at launch. Until that can be read, the place holds the most any of its
 // pools needs, so an unreadable record never frees disk a job may write.
@@ -165,7 +174,7 @@ func (f diskFloor) left(floor int) int {
 // machine m, beside its places but except, or "" when it may or the
 // machine's free disk does not count.
 func (v *snapshot) underDiskFloor(m config.Machine, except string, diskMB int) string {
-	if !v.s.Cfg.CountsDisk(m) {
+	if !v.countsDisk(m) {
 		return ""
 	}
 	f := v.diskFloor(m, except)

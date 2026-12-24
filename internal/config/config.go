@@ -818,9 +818,9 @@ func (c *Config) PoolDiskMB(label string) int {
 	return 0
 }
 
-// CountsDisk says whether machine m's free disk holds its places back: it
-// keeps a free-disk floor, or one of its places serves a pool that needs
-// free disk.
+// CountsDisk says whether the setup has machine m's free disk hold its places
+// back: it keeps a free-disk floor, or one of its places serves a pool that
+// needs free disk.
 func (c *Config) CountsDisk(m Machine) bool {
 	if m.MinFreeDiskMB > 0 {
 		return true
