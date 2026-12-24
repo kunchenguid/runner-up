@@ -23,9 +23,9 @@ import (
 
 // machines is what the coordinator knows of its machines beyond the setup:
 // which rest because their agent could not be reached, which macOS VMs
-// each Mac runs (vmlimit.go), how much memory and disk is free on each
-// machine with a floor (memfloor.go, diskfloor.go), and what each machine's
-// own check says (check.go).
+// each Mac runs (vmlimit.go), the readings that gate placement
+// (memfloor.go, diskfloor.go), and what each machine's own check says
+// (check.go).
 type machines struct {
 	// unreachable are the resting machines, by name, with when each was found
 	// unreachable, and reachAsked when each was last asked.
@@ -48,8 +48,8 @@ type machines struct {
 	MemReader memReader
 	Memory    map[string]MemoryReading
 
-	// DiskReader, set while serving, reads the free disk of each machine
-	// with a disk floor; Disk is the latest reading by machine.
+	// DiskReader, set while serving, reads free disk when it counts
+	// (snapshot.countsDisk); Disk is the latest reading by machine.
 	DiskReader diskReader
 	Disk       map[string]DiskReading
 

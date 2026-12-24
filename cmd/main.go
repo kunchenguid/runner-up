@@ -241,17 +241,11 @@ func updateProgram(cfg *config.Config, configPath string, w, errw io.Writer) int
 // status prints each place, the drains and the waiting jobs, for a person or
 // a check.
 func status(cfg *config.Config, w io.Writer) int {
-	svc := &coordinator.Service{Cfg: cfg, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	var st coordinator.SavedState
 	saved := config.ReadJSON(filepath.Join(cfg.StateDir, "state.json"), &st) == nil
-	// The coordinator's latest free-memory, free-disk and check readings say
-	// why a place waits under its machine's floors, or rests on its check.
-	svc.Memory = st.Memory
-	svc.Disk = st.Disk
-	svc.Checks = st.Checks
-	if st.Outage != nil {
-		svc.Outage = *st.Outage
-	}
+	// Restore machine readings and departed places, whose live runners still
+	// reserve room even though the setup no longer lists their places.
+	svc := coordinator.NewStatusService(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), st)
 	drains := coordinator.Drains(cfg)
 	drainedFor := map[string]string{}
 	for _, d := range slices.Backward(drains) {
@@ -264,11 +258,11 @@ func status(cfg *config.Config, w io.Writer) int {
 	for _, p := range cfg.Places() {
 		busy, why := svc.PlaceBusy(p)
 		if len(p.Pools) > 0 {
-			busy, why = svc.PlaceBusy(cfg.SizePlace(p, p.Pools[0]))
+			busy, why = svc.PlaceBusyFor(p, p.Pools[0])
 		}
 		if busy {
 			for _, pool := range p.Pools {
-				if occupied, _ := svc.PlaceBusy(cfg.SizePlace(p, pool)); !occupied {
+				if occupied, _ := svc.PlaceBusyFor(p, pool); !occupied {
 					busy, why = false, ""
 					break
 				}
@@ -362,6 +356,9 @@ func checkConfig(cfg *config.Config, w io.Writer) int {
 		}
 		if p.Cores > 0 {
 			fmt.Fprintf(w, "pool %s: each job reserves %d cores, %d MB; overrides place sizes\n", p.Label, p.Cores, p.MemoryMB)
+		}
+		if p.DiskMB > 0 {
+			fmt.Fprintf(w, "pool %s: each job starts only while %d MB of disk is free beside its machine's floor and what its running jobs need\n", p.Label, p.DiskMB)
 		}
 		if levels := cfg.PoolLevels(p.Label); len(levels) > 1 {
 			var tried []string

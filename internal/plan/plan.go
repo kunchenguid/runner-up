@@ -46,6 +46,8 @@ type Job struct {
 	// Filled in before planning, never saved.
 	// Size is the pool's size, or zero to use each place's own size.
 	Size config.Share `json:"-"`
+	// DiskMB is the free disk the pool's jobs need (config.Pool.DiskMB).
+	DiskMB int `json:"-"`
 	// Estimate is a borrow's declared duration, or a job's last successful wall
 	// time from runner assignment to finish; zero for a job with no successful run.
 	Estimate time.Duration `json:"-"`
@@ -106,19 +108,24 @@ func (v PlaceView) share() config.Share { return config.Share{Cores: v.Cores, Me
 
 // Headroom is what a counted machine's places may still reserve right now:
 // its budget less the shares of places with held locks. A machine that counts
-// no memory has Memory false.
+// no memory has Memory false. On a machine whose free disk counts, Disk is
+// true and DiskMB is the free disk its new jobs may still need; below zero,
+// as under its floor, not even a job that needs none fits.
 type Headroom struct {
 	Cores, MemoryMB int
 	Memory          bool
+	DiskMB          int
+	Disk            bool
 }
 
-func (h Headroom) fits(sh config.Share) bool {
-	return sh.Cores <= h.Cores && (!h.Memory || sh.MemoryMB <= h.MemoryMB)
+func (h Headroom) fits(sh config.Share, diskMB int) bool {
+	return sh.Cores <= h.Cores && (!h.Memory || sh.MemoryMB <= h.MemoryMB) && (!h.Disk || diskMB <= h.DiskMB)
 }
 
-func (h Headroom) less(sh config.Share) Headroom {
+func (h Headroom) less(sh config.Share, diskMB int) Headroom {
 	h.Cores -= sh.Cores
 	h.MemoryMB -= sh.MemoryMB
+	h.DiskMB -= diskMB
 	return h
 }
 
@@ -143,11 +150,12 @@ func fifo(a, b Job) bool {
 }
 
 // Plan gives free places to waiting jobs. Jobs are taken in rank order; each
-// takes a free place serving its pool whose job size fits what its machine
-// has left, preferring the lowest priority level (config.Place.Level), then
-// the least-busy machine, then the order places are listed in. When a job
-// waits only for room, it keeps its size on one eligible machine, chosen the
-// same way. Later jobs use only the remainder; no running job is interrupted.
+// takes a free place serving its pool whose job size, and the free disk its
+// pool needs, fit what its machine has left, preferring the lowest priority
+// level (config.Place.Level), then the least-busy machine, then the order
+// places are listed in. When a job waits only for room, it keeps its size
+// and its disk need on one eligible machine, chosen the same way. Later jobs
+// use only the remainder; no running job is interrupted.
 // Jobs without a free eligible place (or with an unavailable VM slot) hold
 // nothing. Each machine keeps room for only its first such waiting job.
 // A place a drain holds takes only the jobs that drain admits, and those jobs
@@ -192,7 +200,7 @@ func Plan(waiting []Job, places []PlaceView, headroom map[string]Headroom, rules
 			if p.Drain != j.Drain || !slices.Contains(p.Pools, j.Pool) || j.BorrowID != "" && p.Provider != config.ProviderTart {
 				continue
 			}
-			if h, ok := left[p.Machine]; ok && !h.fits(size(p)) {
+			if h, ok := left[p.Machine]; ok && !h.fits(size(p), j.DiskMB) {
 				if !held[p.Machine] && better(i, blocked) {
 					blocked = i
 				}
@@ -205,7 +213,7 @@ func Plan(waiting []Job, places []PlaceView, headroom map[string]Headroom, rules
 		if best < 0 {
 			if blocked >= 0 {
 				p := free[blocked]
-				left[p.Machine] = left[p.Machine].less(size(p))
+				left[p.Machine] = left[p.Machine].less(size(p), j.DiskMB)
 				held[p.Machine] = true
 			}
 			continue
@@ -216,7 +224,7 @@ func Plan(waiting []Job, places []PlaceView, headroom map[string]Headroom, rules
 		free = append(free[:best:best], free[best+1:]...)
 		busy[p.Machine]++
 		if h, ok := left[p.Machine]; ok {
-			left[p.Machine] = h.less(sh)
+			left[p.Machine] = h.less(sh, j.DiskMB)
 		}
 		out = append(out, Assignment{Job: j, Place: p.Place})
 	}

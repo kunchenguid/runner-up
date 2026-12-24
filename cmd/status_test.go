@@ -160,3 +160,29 @@ func TestStatusSaysAPlaceWaitsUnderTheFreeDiskFloor(t *testing.T) {
 		t.Errorf("check-config says %q", line)
 	}
 }
+
+// Intent (README, "Free-disk floor", diskMB; a publishing release's signing
+// job started on a Mac reading 14620 MB free over its 14336 MB floor and the
+// release ran the disk out): a place whose every pool needs more free disk
+// than the reading leaves above the floor shows in status as busy, naming the
+// floor and the job's need.
+func TestStatusSaysAPlaceWaitsForItsPoolsFreeDisk(t *testing.T) {
+	cfg := initialSetup(t)
+	cfg.Pools = []config.Pool{{Label: "ru-mac-release-sign", Cores: 6, MemoryMB: 16384, DiskMB: 12288}}
+	cfg.Machines = []config.Machine{{Name: "mac", Cores: 14, MemoryMB: 65536, RoomCores: 2, RoomMemoryMB: 13312, MinFreeDiskMB: 14336,
+		Places: []config.Place{{ID: "mac-real", Provider: config.ProviderHost, Pools: []string{"ru-mac-release-sign"}, Cores: 6, MemoryMB: 16384}}}}
+	cfg.Defaults()
+	at := time.Date(2026, 12, 23, 17, 16, 19, 0, time.UTC)
+	state := map[string]any{"disk": map[string]coordinator.DiskReading{"mac": {At: at, Disk: agent.Disk{FreeMB: 14620, Path: "/Users/ci/.tart"}}}}
+	if err := config.WriteJSON(filepath.Join(cfg.StateDir, "state.json"), state); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if code := status(cfg, &out); code != 0 {
+		t.Fatalf("status exited %d", code)
+	}
+	want := "place mac-real on mac (host, 6 cores, 16384 MB) busy (free disk 14620 MB at /Users/ci/.tart, under the floor 14336 MB + 12288 MB for this job)\n"
+	if out.String() != want {
+		t.Errorf("status said\n%s\nwant\n%s", out.String(), want)
+	}
+}

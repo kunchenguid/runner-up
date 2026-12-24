@@ -660,7 +660,9 @@ budget. Each pool may set `cores` and `memoryMB` together: every job of that
 pool reserves that size, whichever place runs it. It replaces the place's
 `cores` and `memoryMB`, including the container or VM limits. A pool without a
 size keeps the place's existing size. `check-config` rejects partial sizes
-and sizes that never fit a machine serving the pool, after its owner's room. A machine
+and sizes that never fit a machine serving the pool, after its owner's room.
+A pool may also set `diskMB`, the free disk each of its jobs needs: see
+[Free-disk floor](#free-disk-floor). A machine
 may also keep a [free-memory floor](#free-memory-floor) for its owner, and a
 [free-disk floor](#free-disk-floor), and take jobs only while its own
 [check](#machine-check) passes. A pool may
@@ -748,12 +750,13 @@ KVM places of 8 GB keeps 4 GB free for its owner with, beside its `places`:
 A machine may set `minFreeDiskMB`: a floor on its live free disk, so no job
 starts on a machine whose disk is nearly full. A VM clone or a job's work
 folder that runs out of room fails, often in a way that does not name the
-disk, and the machine's owner runs out with it. The coordinator reads the
-machine's free disk through its agent (`runner-up agent disk`), and starts a
-place only while its latest fresh reading says
+disk, and the machine's owner runs out with it. A pool whose jobs write a lot
+may also set `diskMB`, the free disk each of its jobs needs while it runs. The
+coordinator reads the machine's free disk through its agent (`runner-up agent
+disk`), and starts a place only while its latest fresh reading says
 
 ```
-free disk >= minFreeDiskMB
+free disk >= minFreeDiskMB + what its running places reserve + the job's diskMB
 ```
 
 - **Free disk** is what `df` shows available, the space an ordinary process
@@ -764,28 +767,55 @@ free disk >= minFreeDiskMB
   as separate Docker storage or an absolute `workFolder` on another volume,
   are not checked. On macOS the reading leaves out purgeable space the
   system has not yet freed.
-- **Below the floor** every place on the machine counts as busy: the job
-  waits at GitHub holding nothing. `runner-up status` shows the place as,
-  for example, `busy (free disk 11800 MB at /Users/ci/.tart, under the floor
-  40960 MB)`, the coordinator logs when the machine falls under the floor and
-  when it is back over, and a job that waits a minute logs the same reason.
+- **What its running places reserve** is the `diskMB` of each running job's
+  pool, as it was when the job started, held whole until the job ends. The
+  agent reads the volume, not what each job has written so far, so a job's
+  own writes count twice while it runs: a second large job may wait even
+  after the first has written most of its need. A job whose pool sets no
+  `diskMB` needs nothing beyond the floor.
+- **Below what a job needs** the place counts as busy for it: the job waits
+  at GitHub holding nothing, and the first-ranked such job keeps room on one
+  machine, as it does for cores and memory: jobs behind it start there only
+  in the free disk left beyond its need, so they do not take the space it
+  waits for. `runner-up status` shows a place as busy when no job of its
+  pools fits, for example `busy (free disk 11800 MB at /Users/ci/.tart,
+  under the floor 40960 MB)` or `busy (free disk 30000 MB at
+  /Users/ci/.tart, under the floor 14336 MB + 12288 MB its places reserve +
+  20480 MB for this job)`. The coordinator logs when the machine falls under
+  its floor and when it is back over, and a job that waits a minute logs the
+  same reason.
 - **A reading that fails**, such as from an agent older than this setting,
   keeps the machine's places waiting until one succeeds, and the failure is
   logged. A reading more than half a minute old also keeps places waiting.
 
-A place reserves no disk, so the floor holds only new starts: a job that has
-started keeps writing whatever the disk does next. Set the floor to what the
-jobs that may start together on the machine write, with room to spare, read
-from the machine's free disk while they run. The coordinator reads the
+The floor and a pool's need hold only new starts: a job that has started
+keeps writing whatever the disk does next, including what other programs on
+the machine write. Set a pool's `diskMB` to what its job draws from the
+machine's free disk, read while it runs, with room to spare, and the floor
+to what the machine's owner and the jobs without one need. A `diskMB` more
+than the machine can ever free keeps that pool's jobs waiting, and, while one
+is first in line, the machine's other jobs too. The coordinator reads the
 machine on the [free-memory floor's cadence](#free-memory-floor), and only
-while one of its places is free and the machine does not rest. The floor is
-not set by default and is read only on Linux and macOS machines. For example,
-a Mac whose VM and host places together write up to
-30 GB keeps 40 GB free with, beside its `places`:
+while one of its places is free and the machine does not rest. A machine is
+read only when it sets a floor, one of its places serves a pool with
+`diskMB`, or a job running on it still holds the need it started with, and
+only on Linux and macOS: `check-config` rejects both settings on a Windows
+machine. For example, a Mac keeps 14 GB free for its owner with, beside its
+`places`:
 
 ```json
-{"name": "mac", "cores": 14, "memoryMB": 65536, "minFreeDiskMB": 40960}
+{"name": "mac", "cores": 14, "memoryMB": 65536, "minFreeDiskMB": 14336}
 ```
+
+and its release signing job and installer build, which draw about 12 GB and
+20 GB, say so in `pools`:
+
+```json
+{"label": "mac-release-sign", "diskMB": 12288}, {"label": "mac-release-build", "diskMB": 20480}
+```
+
+The two start together only while 46 GB is free. With 40 GB free, the first
+in line starts and the other waits for it to end.
 
 ### Machine check
 
@@ -948,8 +978,8 @@ A place counts as full while it runs a job or a borrow, while its machine is
 unreachable, cools down after a failed start or is held by a drain, while its
 Mac runs as many virtual Macs as macOS allows, and while its machine lacks the
 room for the job, or the free memory its [floor](#free-memory-floor) needs,
-or is held by its [free-disk floor](#free-disk-floor) or its
-[check](#machine-check). A job waiting only for
+or the free disk its [floor and the job's pool](#free-disk-floor) need, or is
+held by its [check](#machine-check). A job waiting only for
 room keeps it at the lowest level where it waits.
 
 Once a job has waited a minute with no free place, the coordinator logs

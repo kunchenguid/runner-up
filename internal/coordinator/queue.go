@@ -182,6 +182,7 @@ func (s *Service) waitingLocked() []plan.Job {
 			continue
 		}
 		j.Size = s.Cfg.PoolSize(j.Pool)
+		j.DiskMB = s.Cfg.PoolDiskMB(j.Pool)
 		if j.BorrowID == "" {
 			j.Estimate = s.timings[j.TimingKey()]
 		}

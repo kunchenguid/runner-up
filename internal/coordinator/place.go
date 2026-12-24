@@ -64,6 +64,10 @@ type PlaceRun struct {
 	// Reservation is frozen at launch, so restarts and setup edits cannot
 	// shrink a running job's claim on the machine.
 	Reservation config.Share `json:"reservation,omitempty"`
+	// DiskMB is the free disk its pool needed at launch, held against its
+	// machine's free disk until the place frees (diskfloor.go), frozen as
+	// Reservation is.
+	DiskMB int `json:"diskMB,omitempty"`
 	// Unreachable: the place runner could not reach its machine's agent, or
 	// lost it (reach.go).
 	Unreachable bool `json:"unreachable,omitempty"`
