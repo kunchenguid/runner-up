@@ -3,6 +3,7 @@
 package coordinator
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -57,6 +58,9 @@ type SavedState struct {
 	// DiskStopped are the jobs lost to a machine's stop line that have not
 	// run again, for runner-up status (diskstop.go).
 	DiskStopped []DiskStopped `json:"diskStopped,omitempty"`
+	// DiskOwed are the places stopped under a machine's stop line whose disk
+	// may still be there, by machine (diskstop.go).
+	DiskOwed map[string]*DiskOwed `json:"diskOwed,omitempty"`
 	// Memory is the latest free-memory reading of each machine with a
 	// floor, by name, for runner-up status (memfloor.go).
 	Memory map[string]MemoryReading `json:"memory,omitempty"`
@@ -184,6 +188,7 @@ func NewService(cfg *config.Config, log *slog.Logger, launcher Launcher) (*Servi
 		}
 		maps.Copy(s.finished, st.Finished)
 		s.diskStopped = st.DiskStopped
+		maps.Copy(s.diskOwed, st.DiskOwed)
 		log.Info("restored state", "waiting", len(s.waiting), "acquired", len(s.acquired), "unused", len(s.unused),
 			"resting", len(s.unreachable), "resting places", len(s.failedStarts))
 	case !errors.Is(err, os.ErrNotExist):
@@ -366,7 +371,7 @@ func (s *Service) Handle(target, pool string, msg *scaleset.RunnerScaleSetMessag
 }
 
 func (s *Service) saveLocked() {
-	st := SavedState{Timings: s.timings, Unreachable: s.unreachable, FailedStarts: s.failedStarts, Finished: s.finished, DiskStopped: s.diskStopped, Memory: s.Memory, Disk: s.Disk, Checks: s.Checks}
+	st := SavedState{Timings: s.timings, Unreachable: s.unreachable, FailedStarts: s.failedStarts, Finished: s.finished, DiskStopped: s.diskStopped, DiskOwed: s.diskOwed, Memory: s.Memory, Disk: s.Disk, Checks: s.Checks}
 	if !s.Outage.At.IsZero() {
 		st.Outage = &s.Outage
 	}
@@ -405,7 +410,8 @@ func pruneLogs(dir string, cutoff time.Time) {
 }
 
 // GitHub can give a runner a different job from the one it was launched for.
-// Keep the actual workflow run with the place so a restart cannot lose it.
+// Keep the actual job and its workflow run with the place so a restart cannot
+// lose them.
 func (s *Service) noteWorkflowRunLocked(target, pool string, m *scaleset.JobStarted) {
 	if m.RunnerName == "" || m.WorkflowRunID <= 0 {
 		return
@@ -417,7 +423,8 @@ func (s *Service) noteWorkflowRunLocked(target, pool string, m *scaleset.JobStar
 		}
 		if err := updatePlaceRun(s.Cfg, p.ID, func(current *PlaceRun) {
 			if current.RunnerName == m.RunnerName {
-				current.WorkflowRunID = m.WorkflowRunID
+				current.WorkflowRunID, current.RanRepo = m.WorkflowRunID, repoOf(target, m.JobMessageBase)
+				current.RanJob = cmp.Or(current.RanJob, m.JobDisplayName)
 			}
 		}); err != nil {
 			s.Log.Warn("could not record the workflow run", "runner", m.RunnerName, "err", err)

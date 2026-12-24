@@ -55,10 +55,14 @@ type machines struct {
 
 	// VMDiskReader, set while serving, reads what each virtual machine wrote
 	// on a machine under its stop line (diskstop.go). lowDiskSaid is what was
-	// last logged of a machine there with nothing to stop, and diskGivenBack
-	// when a job stopped there last let go of its place, both by machine.
+	// last logged of a machine there with nothing to stop, diskOwed the place
+	// stopped there whose disk may still be there, which PlaceCleaner cleans
+	// again, and diskGivenBack when such a disk was last known to be gone, all
+	// by machine.
 	VMDiskReader  vmDiskReader
+	PlaceCleaner  placeCleaner
 	lowDiskSaid   map[string]string
+	diskOwed      map[string]*DiskOwed
 	diskGivenBack map[string]time.Time
 
 	// CheckReader, set while serving, reads the check of each machine that
@@ -85,6 +89,7 @@ func newMachines() machines {
 		Disk:        map[string]DiskReading{},
 
 		lowDiskSaid:   map[string]string{},
+		diskOwed:      map[string]*DiskOwed{},
 		diskGivenBack: map[string]time.Time{},
 		Checks:        map[string]CheckReading{},
 		checkSaid:     map[string]string{},

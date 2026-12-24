@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/actions/scaleset"
 	"github.com/kunchenguid/runner-up/internal/agent"
@@ -48,18 +50,25 @@ type guarded struct {
 	disk  *diskAgent
 	vms   map[string]agent.VMDisk
 	vmErr error
-	log   *bytes.Buffer
+	// left are the places whose disk outlives their run, as when the agent
+	// could not delete it.
+	left map[string]bool
+	// cleaned are the places the agent was asked to clean again.
+	cleaned []string
+	log     *bytes.Buffer
 }
 
 func newGuarded(t *testing.T, line int) *guarded {
 	t.Helper()
-	f := loadFixture(t, "waiting-jobs.json")
-	g := &guarded{harness: newHarness(t, guardMac(t.TempDir(), line), newFakeLauncher(), map[string]*fakeSet{}),
-		disk: &diskAgent{}, log: &bytes.Buffer{}}
+	return newGuardedOn(t, guardMac(t.TempDir(), line), loadFixture(t, "waiting-jobs.json"))
+}
+
+func newGuardedOn(t *testing.T, cfg *config.Config, f fixture) *guarded {
+	t.Helper()
+	g := &guarded{harness: newHarness(t, cfg, newFakeLauncher(), map[string]*fakeSet{}),
+		disk: &diskAgent{}, left: map[string]bool{}, log: &bytes.Buffer{}}
 	g.now = f.Now
-	g.svc.Log = slog.New(slog.NewTextHandler(g.log, nil))
-	g.svc.DiskReader = g.disk.read
-	g.svc.VMDiskReader = func(context.Context, config.Machine) (map[string]agent.VMDisk, error) { return g.vms, g.vmErr }
+	g.serve(g.svc)
 	g.disk.set(40960, nil)
 	g.feed(f)
 	if got := g.placed(); len(got) != 3 {
@@ -69,6 +78,34 @@ func newGuarded(t *testing.T, line int) *guarded {
 		startedJob(t, g.cfg, id)
 	}
 	return g
+}
+
+// serve has svc read and clean g's Mac.
+func (g *guarded) serve(svc *Service) {
+	g.svc = svc
+	svc.now = func() time.Time { return g.now }
+	svc.Log = slog.New(slog.NewTextHandler(g.log, nil))
+	svc.Reach = nil
+	svc.DiskReader = g.disk.read
+	svc.VMDiskReader = func(context.Context, config.Machine) (map[string]agent.VMDisk, error) {
+		disks := maps.Clone(g.vms)
+		maps.DeleteFunc(disks, func(id string, _ agent.VMDisk) bool { return !held(g.t, g.cfg, id) && !g.left[id] })
+		return disks, g.vmErr
+	}
+	svc.PlaceCleaner = func(_ context.Context, m config.Machine, p config.Place) error {
+		g.cleaned = append(g.cleaned, m.Name+" "+p.Provider+" "+p.ID)
+		return errors.New("tart delete runner-up-" + p.ID + ": Operation not permitted")
+	}
+}
+
+// restart is the coordinator started again on what it saved.
+func (g *guarded) restart() {
+	g.t.Helper()
+	svc, err := NewService(g.cfg, g.svc.Log, g.launcher)
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	g.serve(svc)
 }
 
 // fall has the disk read free MB from now on, with what each machine wrote.
@@ -251,6 +288,210 @@ func TestStoppedJobStaysMarkedUntilItRunsAgain(t *testing.T) {
 	begins("runner-up-mac-vm1-10", run.JobName, 5151)
 	if len(g.svc.diskStopped) != 0 {
 		t.Fatalf("still marked once it ran again: %+v", g.svc.diskStopped)
+	}
+}
+
+// Intent (README, "Free-disk stop line": while the agent still lists the
+// stopped machine's disk, its place is cleaned again and no other job is
+// stopped): an agent whose clean-up failed ends its place all the same, and a
+// second job stopped then would be lost while the first one's space is still
+// taken. A coordinator restart must not forget that.
+func TestADiskThatWasNotDeletedCostsNoOtherJob(t *testing.T) {
+	g := newGuarded(t, stopLine)
+	g.left["mac-vm2"] = true
+	g.fall(2000, 3000, 15000)
+	g.pass()
+	g.launcher.finish(t, "mac-vm2")
+	wantCleaned := func(when string, times int) {
+		t.Helper()
+		g.wantStopped(when, "mac-vm2")
+		if want := slices.Repeat([]string{"mac tart mac-vm2"}, times); !slices.Equal(g.cleaned, want) {
+			t.Fatalf("%s: cleaned %v, want %v", when, g.cleaned, want)
+		}
+	}
+	g.pass()
+	wantCleaned("the disk is left", 1)
+	g.svc.Place(context.Background())
+	wantCleaned("another pass at the same moment", 1)
+	g.pass()
+	g.pass()
+	wantCleaned("the disk is still left", 3)
+	if n := strings.Count(g.log.String(), "could not be deleted"); n != 1 {
+		t.Fatalf("logged %d times that the disk is left, want once:\n%s", n, g.log)
+	}
+	g.restart()
+	g.pass()
+	wantCleaned("after a restart", 4)
+
+	delete(g.left, "mac-vm2")
+	g.pass()
+	wantCleaned("the disk is gone, with no reading since", 4)
+	g.pass()
+	g.wantStopped("a reading since is still low", "mac-vm2", "mac-vm1")
+}
+
+// Intent (README, "Free-disk stop line"): a stopped place that a new run
+// holds, whose agent cleaned it first, or that left the setup, no longer keeps
+// the machine from its next stop.
+func TestAPlaceInUseOrGoneOwesNoDisk(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		free func(*guarded)
+		next string
+	}{
+		{"a new run holds it", func(g *guarded) {
+			g.disk.set(40960, nil)
+			g.pass()
+			if !held(g.t, g.cfg, "mac-vm2") {
+				g.t.Fatal("no new job took mac-vm2")
+			}
+			startedJob(g.t, g.cfg, "mac-vm2")
+		}, "mac-vm2"},
+		{"it left the setup", func(g *guarded) {
+			next := guardMac(g.cfg.StateDir, stopLine)
+			next.Machines[0].Places = slices.Delete(next.Machines[0].Places, 1, 2)
+			reload(g.t, g.svc, next)
+		}, "mac-vm1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newGuarded(t, stopLine)
+			g.left["mac-vm2"] = true
+			g.fall(2000, 3000, 15000)
+			g.pass()
+			g.launcher.finish(t, "mac-vm2")
+			g.pass()
+			tc.free(g)
+			cleaned := len(g.cleaned)
+			g.fall(2000, 3000, 15000)
+			g.pass()
+			g.wantStopped("before a reading since", "mac-vm2")
+			g.pass()
+			g.wantStopped("a reading since is low", "mac-vm2", tc.next)
+			if len(g.cleaned) != cleaned {
+				t.Fatalf("cleaned %v, want no more than the first %d", g.cleaned, cleaned)
+			}
+		})
+	}
+}
+
+// Intent (README, "Free-disk stop line": status names the command that runs
+// the lost job again): GitHub may give an organization's runner a job of
+// another repository than the one it was launched for. The lost job is the one
+// that ran, whether GitHub names it before the stop or after, and it leaves
+// the list once it runs again. Until GitHub names it there is no command.
+func TestStoppedJobIsTheOneAnOrganizationsRunnerRan(t *testing.T) {
+	for _, before := range []bool{true, false} {
+		t.Run(fmt.Sprintf("named before the stop %v", before), func(t *testing.T) {
+			f := loadFixture(t, "waiting-jobs.json")
+			var suiteJob scaleset.JobMessageBase
+			for i := range f.Messages {
+				f.Messages[i].Repo = "octo-org"
+				for _, j := range f.Messages[i].Message.JobAvailableMessages {
+					j.OwnerName = "octo-org"
+					if j.JobDisplayName == "suite" {
+						suiteJob = j.JobMessageBase
+					}
+				}
+			}
+			suiteJob.MessageType = scaleset.MessageTypeJobStarted
+			cfg := guardMac(t.TempDir(), stopLine)
+			cfg.GitHub = config.GitHub{Orgs: []string{"octo-org"}}
+			g := newGuardedOn(t, cfg, f)
+			run, _ := readPlaceRun(g.cfg, "mac-vm2")
+			if run.Repo != "octo-org/app" {
+				t.Fatalf("mac-vm2's runner was launched for %s, want octo-org/app", run.Repo)
+			}
+			begins := func(runner string) {
+				g.svc.Handle("octo-org", "ru-linux", &scaleset.RunnerScaleSetMessage{
+					JobStartedMessages: []*scaleset.JobStarted{{RunnerName: runner, JobMessageBase: suiteJob}}})
+			}
+			if err := updatePlaceRun(g.cfg, "mac-vm2", func(r *PlaceRun) { r.RanJob = "suite" }); err != nil {
+				t.Fatal(err)
+			}
+			if before {
+				begins(run.RunnerName)
+				if now, _ := readPlaceRun(g.cfg, "mac-vm2"); now.Repo != "octo-org/app" {
+					t.Fatalf("the runner now reads as launched for %s", now.Repo)
+				}
+			}
+			g.fall(2000, 3000, 15000)
+			g.pass()
+			g.launcher.finish(t, "mac-vm2")
+			g.svc.Tidy(context.Background())
+			if len(g.svc.diskStopped) != 1 {
+				t.Fatalf("kept %+v, want one lost job", g.svc.diskStopped)
+			}
+			if before {
+				for _, l := range strings.Split(g.log.String(), "\n") {
+					if strings.Contains(l, "stop line") && strings.Contains(l, "mac-vm2") && !strings.Contains(l, "repo=octo-org/tool") {
+						t.Fatalf("the log names another repository: %s", l)
+					}
+				}
+			} else {
+				if line := g.svc.diskStopped[0].Line(); strings.Contains(line, "gh run rerun") {
+					t.Fatalf("status has a command before GitHub named the run: %s", line)
+				}
+				begins(run.RunnerName)
+			}
+			line := g.svc.diskStopped[0].Line()
+			if !strings.HasPrefix(line, `stopped for disk octo-org/tool "suite" in mac-vm2 `) ||
+				!strings.HasSuffix(line, "gh run rerun 39370000001 --failed --repo octo-org/tool") {
+				t.Fatalf("status says %q", line)
+			}
+			begins("runner-up-mac-vm1-9")
+			if len(g.svc.diskStopped) != 0 {
+				t.Fatalf("still marked once it ran again: %+v", g.svc.diskStopped)
+			}
+		})
+	}
+}
+
+// Intent (README, "Free-disk stop line" and "Free-disk floor"): a machine that
+// rests because one runner could not reach it still runs its other jobs, and
+// they still fill its disk. It is read for a job its line covers, for at most
+// three seconds so that a machine really down holds up no other, and its
+// answer does not end the rest. Without such a job it is not read.
+func TestARestingMachineIsReadOnlyForItsStopLine(t *testing.T) {
+	for _, line := range []int{stopLine, 0} {
+		t.Run(fmt.Sprintf("line %d", line), func(t *testing.T) {
+			g := newGuarded(t, line)
+			g.launcher.cannotReach(t, "mac-real")
+			g.svc.Tidy(context.Background())
+			rests, ok := g.svc.unreachable["mac"]
+			if !ok {
+				t.Fatal("the Mac does not rest")
+			}
+			var longest time.Duration
+			g.svc.DiskReader = func(ctx context.Context, m config.Machine) (agent.Disk, error) {
+				if until, ok := ctx.Deadline(); !ok {
+					t.Error("the reading has no deadline")
+				} else {
+					longest = max(longest, time.Until(until))
+				}
+				return g.disk.read(ctx, m)
+			}
+			reads := g.disk.times()
+			g.fall(2000, 3000, 15000)
+			g.disk.set(0, errors.New("exit status 255"))
+			g.pass()
+			g.wantStopped("the reading failed")
+			g.disk.set(2000, nil)
+			g.pass()
+			if line == 0 {
+				g.wantStopped("no line covers its jobs")
+				if n := g.disk.times() - reads; n != 0 {
+					t.Fatalf("read %d times while it rests, want none", n)
+				}
+			} else {
+				g.wantStopped("under the line", "mac-vm2")
+				if longest > 3*time.Second {
+					t.Fatalf("a reading may take %s, want at most 3s", longest)
+				}
+			}
+			if at, ok := g.svc.unreachable["mac"]; !ok || !at.Equal(rests) {
+				t.Fatalf("rests %v since %s, want still since %s", ok, at, rests)
+			}
+		})
 	}
 }
 

@@ -798,8 +798,8 @@ to what the machine's owner and the jobs without one need. A `diskMB` more
 than the machine can ever free keeps that pool's jobs waiting, and, while one
 is first in line, the machine's other jobs too. The coordinator reads the
 machine on the [free-memory floor's cadence](#free-memory-floor), and only
-while the machine does not rest and one of its places is free, or runs a job
-its stop line covers. A machine is
+while one of its places is free and the machine does not rest, or while it
+runs a job its stop line covers, even if it rests. A machine is
 read only when it sets a floor, one of its places serves a pool with
 `diskMB`, or a job running on it still holds the need it started with, and
 only on Linux and macOS: `check-config` rejects both settings on a Windows
@@ -831,14 +831,18 @@ owner.
 
 - **While a job the line covers runs**, the coordinator reads the machine's
   free disk every 10 seconds, or at every pass of the coordinator when
-  `tickSeconds` is longer, even while all its places are busy.
+  `tickSeconds` is longer, even while all its places are busy or the machine
+  [rests](#when-a-machine-is-down). A resting machine gets 3 seconds to answer,
+  and its answer does not end the rest.
 - **The job it stops** is the one whose virtual machine has written the most,
   so stopping it gives the most space back. The agent then deletes that
   machine with its disk, as after every job. `runner-up agent vm-disks` on
   the machine prints what each has written: on a Mac, the space the clone
   holds alone, without what it still shares with its image.
 - **One at a time.** The next job is stopped only if a reading taken after
-  the first one's disk is gone is still below the line.
+  the first one's disk is gone is still below the line. While the agent still
+  lists that disk, the coordinator has it clean the place again and stops no
+  other job.
 - **The lost job** fails at GitHub, and runner-up does not rerun it. The
   coordinator logs `job stopped for free disk; run it again`, and `runner-up
   status` lists the job with the free disk, what it had written and the

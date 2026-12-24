@@ -344,10 +344,10 @@ func (s *Service) giveUpOne(ctx context.Context, r idleRunner) giveUpAnswer {
 	switch {
 	case unasked:
 		s.Log.Warn(r.why+"; "+cmp.Or(r.unasked, "its scale set has no open session, so GitHub cannot be asked to remove it; stopping it anyway"),
-			"place", r.place, "runner", r.run.RunnerName, "repo", r.run.Repo, "job", cmp.Or(r.run.RanJob, r.run.JobName))
+			"place", r.place, "runner", r.run.RunnerName, "repo", cmp.Or(r.run.RanRepo, r.run.Repo), "job", cmp.Or(r.run.RanJob, r.run.JobName))
 	case running:
 		s.Log.Warn(r.why+"; stopping the running job", "place", r.place, "runner", r.run.RunnerName,
-			"repo", r.run.Repo, "job", cmp.Or(r.run.RanJob, r.run.JobName))
+			"repo", cmp.Or(r.run.RanRepo, r.run.Repo), "job", cmp.Or(r.run.RanJob, r.run.JobName))
 	default:
 		s.Log.Info(r.why+"; removed it from its scale set, stopping it", "place", r.place, "runner", r.run.RunnerName)
 	}

@@ -2,6 +2,7 @@ package coordinator
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -78,6 +79,7 @@ func Serve(ctx context.Context, cfg *config.Config, o ServeOptions) int {
 	svc.MemReader = ReadMemory
 	svc.DiskReader = ReadDisk
 	svc.VMDiskReader = ReadVMDisks
+	svc.PlaceCleaner = CleanPlace
 	svc.CheckReader = ReadCheck
 	svc.StatusReader = ReadGitHubStatus(http.DefaultClient, StatusURL)
 	// serving ends when ctx does, or to restart as a new version.
@@ -216,13 +218,19 @@ func cleanLeftovers(ctx context.Context, cfg *config.Config, log *slog.Logger) {
 			defer wg.Done()
 			c, cancel := context.WithTimeout(ctx, time.Minute)
 			defer cancel()
-			argv := AgentCommand(cfg.Machine(p.Machine), "agent", "clean", "--provider", p.Provider, "--place", p.ID)
-			out, err := exec.CommandContext(c, argv[0], argv[1:]...).CombinedOutput()
-			if err != nil {
-				log.Warn("could not clean a free place; its next job cleans it", "place", p.ID, "machine", p.Machine,
-					"err", agent.FirstLine(string(out), err))
+			if err := CleanPlace(c, cfg.Machine(p.Machine), p); err != nil {
+				log.Warn("could not clean a free place; its next job cleans it", "place", p.ID, "machine", p.Machine, "err", err)
 			}
 		}()
 	}
 	wg.Wait()
+}
+
+// CleanPlace has machine m's agent remove anything left of place p.
+func CleanPlace(ctx context.Context, m config.Machine, p config.Place) error {
+	argv := AgentCommand(m, "agent", "clean", "--provider", p.Provider, "--place", p.ID)
+	if out, err := exec.CommandContext(ctx, argv[0], argv[1:]...).CombinedOutput(); err != nil {
+		return errors.New(agent.FirstLine(string(out), err))
+	}
+	return nil
 }
