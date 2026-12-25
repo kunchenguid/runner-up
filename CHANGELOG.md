@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.1.14](https://github.com/kunchenguid/runner-up/compare/v0.1.13...v0.1.14) (2026-12-25)
+
+
+### Features
+
+* **agent:** keep a place running through a dropped SSH connection ([74603a8](https://github.com/kunchenguid/runner-up/commit/74603a8a0b64f2ebc8eaed7d137f7eb9e99940ee))
+* **agent:** let a Docker place name the Docker network its containers join ([#72](https://github.com/kunchenguid/runner-up/issues/72)) ([bd10c22](https://github.com/kunchenguid/runner-up/commit/bd10c22c0c4b2dad7c4684fdc62e03acd3e92516))
+* **coordinator:** gate new jobs on machine free-disk floors ([e7aa894](https://github.com/kunchenguid/runner-up/commit/e7aa894e2d0b94a4fb8281b5042e5b953d826946))
+* **coordinator:** hold places back under a machine's live free-memory floor ([#65](https://github.com/kunchenguid/runner-up/issues/65)) ([33d65d9](https://github.com/kunchenguid/runner-up/commit/33d65d976580d6fb91a2e91427e614fdd299b9cf))
+* **coordinator:** hold starts while GitHub reports an outage ([#92](https://github.com/kunchenguid/runner-up/issues/92)) ([78e1db5](https://github.com/kunchenguid/runner-up/commit/78e1db5bf55e32c6ff6bd410e6fa7c8adee8f5f3))
+* **coordinator:** reserve free disk for each pool's jobs ([792437c](https://github.com/kunchenguid/runner-up/commit/792437c81ec4e2408017badf1939d840425ce54c))
+* **coordinator:** stop running VMs below an opt-in free-disk line ([5bbcb4d](https://github.com/kunchenguid/runner-up/commit/5bbcb4d2f67bfa2d796183b6fd04dbc1c37d861f))
+* let each machine's own check decide which jobs it takes ([#98](https://github.com/kunchenguid/runner-up/issues/98)) ([ecbbbbc](https://github.com/kunchenguid/runner-up/commit/ecbbbbc41f179e37fbc5741372518c8c710cbe25))
+* **plan:** let a pool: or last: rule name several pools, which tie ([#80](https://github.com/kunchenguid/runner-up/issues/80)) ([2b8f214](https://github.com/kunchenguid/runner-up/commit/2b8f214cc834982cd85f207e607b7c1035088716)), closes [#79](https://github.com/kunchenguid/runner-up/issues/79)
+
+
+### Bug Fixes
+
+* **config:** reject trailing data after the setup object ([#95](https://github.com/kunchenguid/runner-up/issues/95)) ([db27213](https://github.com/kunchenguid/runner-up/commit/db27213e45e5e0033d6fb45b8748eed39bb9eef0))
+* **coordinator:** keep reading workflow runs during REST rate limits ([b53f711](https://github.com/kunchenguid/runner-up/commit/b53f711a134fc7be36ab0dc0eb49829d8f70b0d8))
+* **coordinator:** log which job was stopped at maxJobSeconds ([#100](https://github.com/kunchenguid/runner-up/issues/100)) ([ac5925d](https://github.com/kunchenguid/runner-up/commit/ac5925d0919d78c0e2985bbc2143ce12f3e561b6))
+* **coordinator:** retry refused runner starts and stop sessions GitHub cannot find ([013cc74](https://github.com/kunchenguid/runner-up/commit/013cc74188985248185732fb86cb52ec212a1960))
+* **coordinator:** sign in with gh's current token for the whole session ([#71](https://github.com/kunchenguid/runner-up/issues/71)) ([d9475dd](https://github.com/kunchenguid/runner-up/commit/d9475dde2807f1f45609dd94852e93cd79329067))
+* keep a place running through an SSH drop of any length ([d32e4e5](https://github.com/kunchenguid/runner-up/commit/d32e4e56eebe110316cd47eb3e514a098a421383))
+
 ## [0.1.13](https://github.com/kunchenguid/runner-up/compare/v0.1.12...v0.1.13) (2026-11-15)
 
 
