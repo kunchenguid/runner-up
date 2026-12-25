@@ -13,16 +13,6 @@ import (
 	"github.com/kunchenguid/runner-up/internal/plan"
 )
 
-// GitHub counts REST reads of workflow runs in an hourly window of their own,
-// shared by everything that uses the sign-in and not shown by gh api
-// rate_limit. Once it is used up, GitHub refuses every REST run read until the
-// window resets, while GraphQL, which has its own allowance, still answers. So
-// from a refusal until the time GitHub names, runs are read through GraphQL,
-// and if GitHub refuses that for a rate limit too, not at all until one of the
-// two times passes. REST comes first otherwise: GraphQL reads a run's status
-// from its check suite, which a sign-in allowed to read runs may not be
-// allowed to read.
-
 // runRefusals holds until when GitHub refuses each way of reading a run. Only
 // placement passes read runs, one at a time (reads.go), so it needs no lock.
 type runRefusals struct {
@@ -68,7 +58,10 @@ func (a *GithubAPI) RunClosed(ctx context.Context, repo string, id int64) (bool,
 }
 
 // readRun reads a run through REST, or through GraphQL while GitHub refuses
-// REST run reads for a rate limit. GraphQL is asked only for fact.
+// REST run reads for a rate limit (README, "When GitHub refuses a run read").
+// REST comes first because a sign-in allowed to read runs may lack permission
+// to read the check suite GraphQL takes the status from. GraphQL is asked only
+// for fact, so a workflow read does not require check-suite permission.
 func (a *GithubAPI) readRun(ctx context.Context, repo string, id int64, fact graphFact) (runRecord, error) {
 	if !a.now().Before(a.runs.restRefused) {
 		run, err := a.restRun(ctx, repo, id)
