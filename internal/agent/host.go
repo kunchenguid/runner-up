@@ -4,6 +4,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -23,6 +24,15 @@ import (
 // only its share of the machine's budget. Its tool cache is kept between
 // jobs, so a tool an action downloads is downloaded once.
 type hostProvider struct{}
+
+// hostStopGrace is how long a stopped runner has to end its job and tell
+// GitHub before what is left of its group is killed: as long as GitHub's
+// runner itself waits for its job once it is sent SIGTERM.
+const hostStopGrace = 30 * time.Second
+
+// hostOutputWait is how long the agent waits for the runner's output to close
+// once run.sh has ended. A process the job leaves running keeps it open.
+const hostOutputWait = 5 * time.Second
 
 func (hostProvider) pidFile(a *AgentRun) string { return filepath.Join(a.Dir(), "host.pid") }
 
@@ -65,9 +75,7 @@ func (p hostProvider) run(ctx context.Context, a *AgentRun, jit string, out io.W
 	cmd.Env = hostEnv(os.Environ(), l, jit, tools)
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	// A process the job leaves running keeps the runner's output open; once
-	// the runner has ended, that output is not waited for.
-	cmd.WaitDelay = 5 * time.Second
+	cmd.WaitDelay = hostOutputWait
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("starting the runner: %w", err)
 	}
@@ -75,7 +83,18 @@ func (p hostProvider) run(ctx context.Context, a *AgentRun, jit string, out io.W
 	finishUsage := measureGroup(pgid)
 	defer func() { writeUsage(out, finishUsage()) }()
 	os.WriteFile(p.pidFile(a), []byte(strconv.Itoa(pgid)+"\n"), 0o600)
-	waitOrStop(ctx, cmd, func() { syscall.Kill(-pgid, syscall.SIGTERM) }, 30*time.Second)
+	var stopped time.Time
+	waitOrStop(ctx, cmd, func() {
+		stopped = time.Now()
+		syscall.Kill(-pgid, syscall.SIGTERM)
+	}, hostStopGrace)
+	if !stopped.IsZero() {
+		// run.sh has no handler for SIGTERM and ends at once, while the
+		// runner's listener and worker catch it, end the job and tell GitHub
+		// before they exit. Killed before then, the job shows as running
+		// until GitHub gives up on the runner.
+		awaitGroup(pgid, stopped.Add(hostStopGrace))
+	}
 	// Whatever the job left running in the group goes with it. The group's
 	// number cannot be reused while any of it lives.
 	syscall.Kill(-pgid, syscall.SIGKILL)
@@ -90,6 +109,15 @@ func (p hostProvider) clean(ctx context.Context, a *AgentRun) error {
 	}
 	os.Remove(p.pidFile(a))
 	return os.RemoveAll(p.jobDir(a))
+}
+
+// awaitGroup returns once process group pgid has no process left, or at
+// deadline. A group gives no notice when its last process ends, so it is
+// asked every tenth of a second.
+func awaitGroup(pgid int, deadline time.Time) {
+	for !errors.Is(syscall.Kill(-pgid, 0), syscall.ESRCH) && time.Now().Before(deadline) {
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 // killGroup kills process group pgid, left by an agent killed outright, if
