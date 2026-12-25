@@ -1,0 +1,100 @@
+=== RUN   TestRunHTTPRestFallbackAndRecovery
+    github_runs_http_test.go:129: localhost GitHub: GET /repos/octo-org/app/actions/runs/39463703013 run=39463703013 HTTP=403 query="" response=map[message:API rate limit exceeded]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath file { path repositoryName } } } }" response=map[data:map[resource:map[file:map[path:.github/workflows/proof.yml repositoryName:octo-org/app] resourcePath:/octo-org/app/actions/runs/39463703013]]]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[data:map[resource:map[checkSuite:map[status:COMPLETED] resourcePath:/octo-org/app/actions/runs/39463703013]]]
+    github_runs_http_test.go:173: fallback facts: workflow=.github/workflows/proof.yml closed=true
+    github_runs_http_test.go:174: observed wire totals: REST=1 GraphQL=2
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[data:map[resource:map[checkSuite:map[status:COMPLETED] resourcePath:/octo-org/app/actions/runs/39463703013]]]
+    github_runs_http_test.go:179: observed wire totals: REST=1 GraphQL=3
+    github_runs_http_test.go:129: localhost GitHub: GET /repos/octo-org/app/actions/runs/39463703013 run=39463703013 HTTP=200 query="" response=map[id:39463703013 path:.github/workflows/proof.yml repository:map[full_name:octo-org/app] status:completed]
+    github_runs_http_test.go:185: observed wire totals: REST=2 GraphQL=3
+--- PASS: TestRunHTTPRestFallbackAndRecovery (0.01s)
+=== RUN   TestRunHTTPIndependentCooldownBounds
+=== RUN   TestRunHTTPIndependentCooldownBounds/retry-after-short
+    github_runs_http_test.go:129: localhost GitHub: GET /repos/octo-org/app/actions/runs/39463703013 run=39463703013 HTTP=429 query="" response=map[message:Too many requests]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[data:map[resource:map[checkSuite:map[status:COMPLETED] resourcePath:/octo-org/app/actions/runs/39463703013]]]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[data:map[resource:map[checkSuite:map[status:COMPLETED] resourcePath:/octo-org/app/actions/runs/39463703013]]]
+    github_runs_http_test.go:215: observed wire totals: REST=1 GraphQL=2
+    github_runs_http_test.go:129: localhost GitHub: GET /repos/octo-org/app/actions/runs/39463703013 run=39463703013 HTTP=200 query="" response=map[id:39463703013 path:.github/workflows/proof.yml repository:map[full_name:octo-org/app] status:completed]
+    github_runs_http_test.go:221: observed wire totals: REST=2 GraphQL=2
+=== RUN   TestRunHTTPIndependentCooldownBounds/retry-after-long
+    github_runs_http_test.go:129: localhost GitHub: GET /repos/octo-org/app/actions/runs/39463703013 run=39463703013 HTTP=429 query="" response=map[message:Too many requests]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[data:map[resource:map[checkSuite:map[status:COMPLETED] resourcePath:/octo-org/app/actions/runs/39463703013]]]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[data:map[resource:map[checkSuite:map[status:COMPLETED] resourcePath:/octo-org/app/actions/runs/39463703013]]]
+    github_runs_http_test.go:215: observed wire totals: REST=1 GraphQL=2
+    github_runs_http_test.go:129: localhost GitHub: GET /repos/octo-org/app/actions/runs/39463703013 run=39463703013 HTTP=200 query="" response=map[id:39463703013 path:.github/workflows/proof.yml repository:map[full_name:octo-org/app] status:completed]
+    github_runs_http_test.go:221: observed wire totals: REST=2 GraphQL=2
+=== RUN   TestRunHTTPIndependentCooldownBounds/secondary-no-time
+    github_runs_http_test.go:129: localhost GitHub: GET /repos/octo-org/app/actions/runs/39463703013 run=39463703013 HTTP=403 query="" response=map[message:You have exceeded a secondary rate limit.]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[data:map[resource:map[checkSuite:map[status:COMPLETED] resourcePath:/octo-org/app/actions/runs/39463703013]]]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[data:map[resource:map[checkSuite:map[status:COMPLETED] resourcePath:/octo-org/app/actions/runs/39463703013]]]
+    github_runs_http_test.go:215: observed wire totals: REST=1 GraphQL=2
+    github_runs_http_test.go:129: localhost GitHub: GET /repos/octo-org/app/actions/runs/39463703013 run=39463703013 HTTP=200 query="" response=map[id:39463703013 path:.github/workflows/proof.yml repository:map[full_name:octo-org/app] status:completed]
+    github_runs_http_test.go:221: observed wire totals: REST=2 GraphQL=2
+=== RUN   TestRunHTTPIndependentCooldownBounds/primary-reset
+    github_runs_http_test.go:129: localhost GitHub: GET /repos/octo-org/app/actions/runs/39463703013 run=39463703013 HTTP=403 query="" response=map[message:API rate limit exceeded]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[data:map[resource:map[checkSuite:map[status:COMPLETED] resourcePath:/octo-org/app/actions/runs/39463703013]]]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[data:map[resource:map[checkSuite:map[status:COMPLETED] resourcePath:/octo-org/app/actions/runs/39463703013]]]
+    github_runs_http_test.go:215: observed wire totals: REST=1 GraphQL=2
+    github_runs_http_test.go:129: localhost GitHub: GET /repos/octo-org/app/actions/runs/39463703013 run=39463703013 HTTP=200 query="" response=map[id:39463703013 path:.github/workflows/proof.yml repository:map[full_name:octo-org/app] status:completed]
+    github_runs_http_test.go:221: observed wire totals: REST=2 GraphQL=2
+=== RUN   TestRunHTTPIndependentCooldownBounds/GraphQL-200-rate-error
+    github_runs_http_test.go:129: localhost GitHub: GET /repos/octo-org/app/actions/runs/39463703013 run=39463703013 HTTP=403 query="" response=map[message:API rate limit exceeded]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[errors:[map[message:API rate limit exceeded type:RATE_LIMITED]]]
+    github_runs_http_test.go:239: observed wire totals: REST=1 GraphQL=1
+    github_runs_http_test.go:244: observed wire totals: REST=1 GraphQL=1
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[data:map[resource:map[checkSuite:map[status:COMPLETED] resourcePath:/octo-org/app/actions/runs/39463703013]]]
+    github_runs_http_test.go:250: observed wire totals: REST=1 GraphQL=2
+=== RUN   TestRunHTTPIndependentCooldownBounds/GraphQL-HTTP-secondary
+    github_runs_http_test.go:129: localhost GitHub: GET /repos/octo-org/app/actions/runs/39463703013 run=39463703013 HTTP=403 query="" response=map[message:API rate limit exceeded]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=403 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[message:You have exceeded a secondary rate limit.]
+    github_runs_http_test.go:239: observed wire totals: REST=1 GraphQL=1
+    github_runs_http_test.go:244: observed wire totals: REST=1 GraphQL=1
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[data:map[resource:map[checkSuite:map[status:COMPLETED] resourcePath:/octo-org/app/actions/runs/39463703013]]]
+    github_runs_http_test.go:250: observed wire totals: REST=1 GraphQL=2
+=== RUN   TestRunHTTPIndependentCooldownBounds/GraphQL-short
+    github_runs_http_test.go:129: localhost GitHub: GET /repos/octo-org/app/actions/runs/39463703013 run=39463703013 HTTP=403 query="" response=map[message:API rate limit exceeded]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=429 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[message:Too many requests]
+    github_runs_http_test.go:239: observed wire totals: REST=1 GraphQL=1
+    github_runs_http_test.go:244: observed wire totals: REST=1 GraphQL=1
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[data:map[resource:map[checkSuite:map[status:COMPLETED] resourcePath:/octo-org/app/actions/runs/39463703013]]]
+    github_runs_http_test.go:250: observed wire totals: REST=1 GraphQL=2
+=== RUN   TestRunHTTPIndependentCooldownBounds/GraphQL-long
+    github_runs_http_test.go:129: localhost GitHub: GET /repos/octo-org/app/actions/runs/39463703013 run=39463703013 HTTP=403 query="" response=map[message:API rate limit exceeded]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=429 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[message:Too many requests]
+    github_runs_http_test.go:239: observed wire totals: REST=1 GraphQL=1
+    github_runs_http_test.go:244: observed wire totals: REST=1 GraphQL=1
+    github_runs_http_test.go:129: localhost GitHub: GET /repos/octo-org/app/actions/runs/39463703013 run=39463703013 HTTP=403 query="" response=map[message:API rate limit exceeded]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[data:map[resource:map[checkSuite:map[status:COMPLETED] resourcePath:/octo-org/app/actions/runs/39463703013]]]
+    github_runs_http_test.go:250: observed wire totals: REST=2 GraphQL=2
+--- PASS: TestRunHTTPIndependentCooldownBounds (0.11s)
+    --- PASS: TestRunHTTPIndependentCooldownBounds/retry-after-short (0.00s)
+    --- PASS: TestRunHTTPIndependentCooldownBounds/retry-after-long (0.00s)
+    --- PASS: TestRunHTTPIndependentCooldownBounds/secondary-no-time (0.00s)
+    --- PASS: TestRunHTTPIndependentCooldownBounds/primary-reset (0.02s)
+    --- PASS: TestRunHTTPIndependentCooldownBounds/GraphQL-200-rate-error (0.00s)
+    --- PASS: TestRunHTTPIndependentCooldownBounds/GraphQL-HTTP-secondary (0.07s)
+    --- PASS: TestRunHTTPIndependentCooldownBounds/GraphQL-short (0.00s)
+    --- PASS: TestRunHTTPIndependentCooldownBounds/GraphQL-long (0.00s)
+=== RUN   TestRunHTTPPermissionAndIdentityGuards
+    github_runs_http_test.go:129: localhost GitHub: GET /repos/octo-org/app/actions/runs/39463703013 run=39463703013 HTTP=403 query="" response=map[message:Resource not accessible by integration]
+    github_runs_http_test.go:266: REST permission refusal: GET /repos/octo-org/app/actions/runs/39463703013 returned HTTP 403; the sign-in needs actions=read
+    github_runs_http_test.go:129: localhost GitHub: GET /repos/octo-org/app/actions/runs/39463703013 run=39463703013 HTTP=403 query="" response=map[message:Resource not accessible by integration]
+    github_runs_http_test.go:266: REST permission refusal: GET /repos/octo-org/app/actions/runs/39463703013 returned HTTP 403; the sign-in needs actions=read
+    github_runs_http_test.go:268: observed wire totals: REST=2 GraphQL=0
+    github_runs_http_test.go:129: localhost GitHub: GET /repos/octo-org/app/actions/runs/39463703013 run=39463703013 HTTP=200 query="" response=map[id:39463703013 path:.github/workflows/proof.yml repository:map[full_name:octo-org/app] status:completed]
+    github_runs_http_test.go:273: observed wire totals: REST=3 GraphQL=0
+    github_runs_http_test.go:129: localhost GitHub: GET /repos/octo-org/app/actions/runs/39463703013 run=39463703013 HTTP=403 query="" response=map[message:API rate limit exceeded]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath file { path repositoryName } } } }" response=map[data:map[resource:map[file:map[path:.github/workflows/proof.yml repositoryName:octo-org/app] resourcePath:/octo-org/app/actions/runs/39463703013]]]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[data:map[resource:<nil>] errors:[map[message:Resource not accessible by integration type:FORBIDDEN]]]
+    github_runs_http_test.go:281: GraphQL permission refusal: GraphQL found no run 39463703013 of octo-org/app (FORBIDDEN)
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[data:map[resource:<nil>] errors:[map[message:Resource not accessible by integration type:FORBIDDEN]]]
+    github_runs_http_test.go:281: GraphQL permission refusal: GraphQL found no run 39463703013 of octo-org/app (FORBIDDEN)
+    github_runs_http_test.go:283: observed wire totals: REST=4 GraphQL=3
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath file { path repositoryName } } } }" response=map[data:map[resource:map[file:map[path:.github/workflows/proof.yml repositoryName:octo-org/policies] resourcePath:/octo-org/app/actions/runs/39463703013]]]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[data:map[resource:map[checkSuite:map[status:COMPLETED] resourcePath:/octo-org/app/actions/runs/39463703014]]]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=999 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[data:map[resource:<nil>]]
+    github_runs_http_test.go:296: foreign workflow, mismatched run identity, and null resource all remained unread
+--- PASS: TestRunHTTPPermissionAndIdentityGuards (0.00s)
+PASS
+ok  	github.com/kunchenguid/runner-up/internal/coordinator	0.404s

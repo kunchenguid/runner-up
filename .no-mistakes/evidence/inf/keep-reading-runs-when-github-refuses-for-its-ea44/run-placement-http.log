@@ -1,0 +1,37 @@
+=== RUN   TestRunHTTPPlacementUsesTopLevelWorkflow
+    github_runs_http_test.go:129: localhost GitHub: GET /repos/octo-org/app/actions/runs/39372831799 run=39372831799 HTTP=403 query="" response=map[message:API rate limit exceeded]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39372831799 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath file { path repositoryName } } } }" response=map[data:map[resource:map[file:map[path:.github/workflows/journeys.yml repositoryName:octo-org/app] resourcePath:/octo-org/app/actions/runs/39372831799]]]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39361345555 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath file { path repositoryName } } } }" response=map[data:map[resource:map[file:map[path:.github/workflows/release.yml repositoryName:octo-org/app] resourcePath:/octo-org/app/actions/runs/39361345555]]]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39370000001 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath file { path repositoryName } } } }" response=map[data:map[resource:map[file:map[path:.github/workflows/suite.yml repositoryName:octo-user/tool] resourcePath:/octo-user/tool/actions/runs/39370000001]]]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39370000002 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath file { path repositoryName } } } }" response=map[data:map[resource:map[file:map[path:.github/workflows/release.yml repositoryName:octo-user/wallet] resourcePath:/octo-user/wallet/actions/runs/39370000002]]]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39381269010 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath file { path repositoryName } } } }" response=map[data:map[resource:map[file:map[path:.github/workflows/journeys.yml repositoryName:octo-org/app] resourcePath:/octo-org/app/actions/runs/39381269010]]]
+    github_runs_placement_http_test.go:42: placed order=[octo-org/app verify / linux #9101 octo-org/app Build and publish (a dry run publishes nothing) #9103 octo-user/wallet Release #6301 octo-org/app affected-journeys #9102 octo-user/tool suite #7201 octo-org/app affected-journeys #9104]; REST=1 GraphQL=5; workflow-only fallback worked with check suites denied
+--- PASS: TestRunHTTPPlacementUsesTopLevelWorkflow (0.03s)
+=== RUN   TestRunHTTPPlacementDropsOnlyConfirmedClosedRuns
+=== RUN   TestRunHTTPPlacementDropsOnlyConfirmedClosedRuns/completed
+    github_runs_http_test.go:129: localhost GitHub: GET /repos/octo-org/app/actions/runs/39463703013 run=39463703013 HTTP=403 query="" response=map[message:API rate limit exceeded]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[data:map[resource:map[checkSuite:map[status:COMPLETED] resourcePath:/octo-org/app/actions/runs/39463703013]]]
+    github_runs_placement_http_test.go:84: observed wire totals: REST=1 GraphQL=1
+    github_runs_placement_http_test.go:85: status=completed denied=false waiting after placement=0 and after reload=0
+=== RUN   TestRunHTTPPlacementDropsOnlyConfirmedClosedRuns/queued
+    github_runs_http_test.go:129: localhost GitHub: GET /repos/octo-org/app/actions/runs/39463703013 run=39463703013 HTTP=403 query="" response=map[message:API rate limit exceeded]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[data:map[resource:map[checkSuite:map[status:QUEUED] resourcePath:/octo-org/app/actions/runs/39463703013]]]
+    github_runs_placement_http_test.go:84: observed wire totals: REST=1 GraphQL=1
+    github_runs_placement_http_test.go:85: status=queued denied=false waiting after placement=1 and after reload=1
+=== RUN   TestRunHTTPPlacementDropsOnlyConfirmedClosedRuns/in_progress
+    github_runs_http_test.go:129: localhost GitHub: GET /repos/octo-org/app/actions/runs/39463703013 run=39463703013 HTTP=403 query="" response=map[message:API rate limit exceeded]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[data:map[resource:map[checkSuite:map[status:IN_PROGRESS] resourcePath:/octo-org/app/actions/runs/39463703013]]]
+    github_runs_placement_http_test.go:84: observed wire totals: REST=1 GraphQL=1
+    github_runs_placement_http_test.go:85: status=in_progress denied=false waiting after placement=1 and after reload=1
+=== RUN   TestRunHTTPPlacementDropsOnlyConfirmedClosedRuns/completed-checks-denied
+    github_runs_http_test.go:129: localhost GitHub: GET /repos/octo-org/app/actions/runs/39463703013 run=39463703013 HTTP=403 query="" response=map[message:API rate limit exceeded]
+    github_runs_http_test.go:129: localhost GitHub: POST /graphql run=39463703013 HTTP=200 query="query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath checkSuite { status } } } }" response=map[data:map[resource:<nil>] errors:[map[message:Resource not accessible by integration type:FORBIDDEN]]]
+    github_runs_placement_http_test.go:84: observed wire totals: REST=1 GraphQL=1
+    github_runs_placement_http_test.go:85: status=completed denied=true waiting after placement=1 and after reload=1
+--- PASS: TestRunHTTPPlacementDropsOnlyConfirmedClosedRuns (0.03s)
+    --- PASS: TestRunHTTPPlacementDropsOnlyConfirmedClosedRuns/completed (0.01s)
+    --- PASS: TestRunHTTPPlacementDropsOnlyConfirmedClosedRuns/queued (0.01s)
+    --- PASS: TestRunHTTPPlacementDropsOnlyConfirmedClosedRuns/in_progress (0.01s)
+    --- PASS: TestRunHTTPPlacementDropsOnlyConfirmedClosedRuns/completed-checks-denied (0.01s)
+PASS
+ok  	github.com/kunchenguid/runner-up/internal/coordinator	0.285s
