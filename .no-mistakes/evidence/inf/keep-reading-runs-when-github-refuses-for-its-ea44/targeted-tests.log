@@ -1,0 +1,20 @@
+=== RUN   TestJobOfARunGitHubClosedIsForgotten
+=== RUN   TestJobOfARunGitHubClosedIsForgotten/assigned,_its_cancellation_lost
+=== RUN   TestJobOfARunGitHubClosedIsForgotten/taken_back,_then_cancelled
+--- PASS: TestJobOfARunGitHubClosedIsForgotten (0.02s)
+    --- PASS: TestJobOfARunGitHubClosedIsForgotten/assigned,_its_cancellation_lost (0.01s)
+    --- PASS: TestJobOfARunGitHubClosedIsForgotten/taken_back,_then_cancelled (0.00s)
+=== RUN   TestRunClosedReadsTheRunsStatus
+--- PASS: TestRunClosedReadsTheRunsStatus (0.00s)
+=== RUN   TestJobsAreOrderedByWorkflowWhileGitHubRefusesRunReads
+--- PASS: TestJobsAreOrderedByWorkflowWhileGitHubRefusesRunReads (0.01s)
+=== RUN   TestClosedRunIsForgottenWhileGitHubRefusesRunReads
+--- PASS: TestClosedRunIsForgottenWhileGitHubRefusesRunReads (0.02s)
+=== RUN   TestRunFactsGraphQLDoesNotAnswerAreUnread
+--- PASS: TestRunFactsGraphQLDoesNotAnswerAreUnread (0.00s)
+=== RUN   TestRefusedRunReadsWaitForGitHubsNamedTimeInEveryOrder
+--- PASS: TestRefusedRunReadsWaitForGitHubsNamedTimeInEveryOrder (2.96s)
+=== RUN   TestRefusalWaitIsAMinuteToAnHour
+--- PASS: TestRefusalWaitIsAMinuteToAnHour (0.00s)
+PASS
+ok  	github.com/kunchenguid/runner-up/internal/coordinator	3.271s

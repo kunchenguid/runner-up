@@ -1,0 +1,44 @@
+{
+  "ordering": {
+    "waiting": null,
+    "acquired": null
+  },
+  "closed": {
+    "waiting": null,
+    "acquired": null
+  },
+  "open": {
+    "waiting": [
+      {
+        "target": "octo-org/app",
+        "pool": "ru-linux",
+        "repo": "octo-org/app",
+        "queueTime": "2026-12-25T10:27:07.90568-08:00",
+        "name": "open-job",
+        "workflow": "octo-org/app/.github/workflows/verify.yml@refs/heads/main",
+        "runId": 104,
+        "seenAt": "2026-12-25T11:27:07.90568-08:00",
+        "assigned": true,
+        "heardAt": "2026-12-25T11:16:07.90568-08:00"
+      }
+    ],
+    "acquired": null
+  },
+  "unread": {
+    "waiting": [
+      {
+        "target": "octo-org/app",
+        "pool": "ru-linux",
+        "repo": "octo-org/app",
+        "queueTime": "2026-12-25T10:27:07.90568-08:00",
+        "name": "open-job",
+        "workflow": "octo-org/app/.github/workflows/verify.yml@refs/heads/main",
+        "runId": 104,
+        "seenAt": "2026-12-25T11:27:07.90568-08:00",
+        "assigned": true,
+        "heardAt": "2026-12-25T11:16:07.90568-08:00"
+      }
+    ],
+    "acquired": null
+  }
+}

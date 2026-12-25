@@ -1,0 +1,65 @@
+LIVE LOCAL VALIDATION: real coordinator SDK and Service, synthetic GitHub/Actions HTTPS emulator, no tenant access
+
+SCENARIO 1: REST-first and non-rate 403 isolation
+RunWorkflow -> ".github/workflows/release.yml" error=<nil>
+RunClosed -> closed=true error=<nil>
+Observed HTTP requests REST=2 GraphQL=0
+permission refusal -> GET /repos/octo-org/app/actions/runs/101 returned HTTP 403; the sign-in needs actions=read
+permission refusal -> GET /repos/octo-org/app/actions/runs/101 returned HTTP 403; the sign-in needs actions=read
+Observed HTTP requests REST=4 GraphQL=0
+RunWorkflow -> ".github/workflows/release.yml" error=<nil>
+Observed HTTP requests REST=5 GraphQL=0
+
+SCENARIO 2: REST refusal preserves top-level ranking and cancelled-run cleanup
+time=2026-12-25T11:27:07.891-08:00 level=INFO msg="restored state" waiting=2 acquired=0 unused=0 resting=0 "resting places"=0
+GRAPHQL HTTP run=/octo-org/app/actions/runs/101 fact=workflow file
+GRAPHQL HTTP run=/octo-org/app/actions/runs/102 fact=workflow file
+ACTIONS HTTP acquirejobs selected offered request IDs [9101] (emulator reports offers already taken)
+time=2026-12-25T11:27:07.900-08:00 level=INFO msg="job no longer available" repo=octo-org/app job=verify request=9101
+ACTIONS HTTP acquirejobs selected offered request IDs [9102] (emulator reports offers already taken)
+time=2026-12-25T11:27:07.904-08:00 level=INFO msg="job no longer available" repo=octo-org/app job=older-suite request=9102
+PERSISTED ordering queue remaining=0; first acquisition=9101, expected release-run verify #9101 ahead of older suite #9102
+time=2026-12-25T11:27:07.906-08:00 level=INFO msg="restored state" waiting=1 acquired=0 unused=0 resting=0 "resting places"=0
+GRAPHQL HTTP run=/octo-org/app/actions/runs/103 fact=check-suite status
+time=2026-12-25T11:27:07.908-08:00 level=INFO msg="GitHub closed the job's run; forgot the job" repo=octo-org/app pool=ru-linux job=cancelled-job run=103 takenBack=false queued=2026-12-25T10:27:07-08:00
+time=2026-12-25T11:27:07.910-08:00 level=INFO msg="restored state" waiting=0 acquired=0 unused=0 resting=0 "resting places"=0
+PERSISTED closed-run queue waiting=0, still 0 after NewService restart
+time=2026-12-25T11:27:07.913-08:00 level=INFO msg="restored state" waiting=1 acquired=0 unused=0 resting=0 "resting places"=0
+GRAPHQL HTTP run=/octo-org/app/actions/runs/104 fact=check-suite status
+PERSISTED open-run queue waiting=1
+time=2026-12-25T11:27:07.930-08:00 level=INFO msg="restored state" waiting=1 acquired=0 unused=0 resting=0 "resting places"=0
+time=2026-12-25T11:27:07.954-08:00 level=WARN msg="could not ask GitHub whether a run is closed; its waiting jobs stay" repo=octo-org/app run=104 err="POST /graphql returned HTTP 403; the sign-in needs actions=read"
+PERSISTED unread-run queue waiting=1
+Observed HTTP requests REST=1 GraphQL=5
+
+SCENARIO 3: permission-isolated workflow selection and mismatched-fact guards
+GRAPHQL HTTP run=/octo-org/app/actions/runs/101 fact=workflow file
+RunWorkflow -> ".github/workflows/release.yml" error=<nil>
+GRAPHQL HTTP run=/octo-org/app/actions/runs/101 fact=check-suite status
+checkSuite! forbidden nulls resource -> closed=false error=GraphQL found no run 101 of octo-org/app (FORBIDDEN)
+GRAPHQL HTTP run=/octo-org/app/actions/runs/101 fact=workflow file
+RunWorkflow -> ".github/workflows/release.yml" error=<nil>
+Observed HTTP requests REST=1 GraphQL=3
+GRAPHQL HTTP run=/octo-org/app/actions/runs/101 fact=workflow file
+foreign workflow repository -> "" error=run 101 of octo-org/app has no matching workflow file
+GRAPHQL HTTP run=/octo-org/app/actions/runs/101 fact=check-suite status
+GraphQL wrong resource identity -> closed=false error=GraphQL found no run 101 of octo-org/app
+REST wrong repository -> closed=false error=GitHub answered with another run than 101 of octo-org/app
+Observed HTTP requests REST=1 GraphQL=0
+
+SCENARIOS 4-5: independent refusals, real minute expiry, bounded deadlines
+cooldown restFirst=false -> GitHub refuses run reads for its rate limits: REST until 2026-12-25T11:29:07-08:00, GraphQL until 2026-12-25T11:28:07-08:00
+Observed HTTP requests REST=1 GraphQL=1
+cooldown restFirst=true -> GitHub refuses run reads for its rate limits: REST until 2026-12-25T11:28:07-08:00, GraphQL until 2026-12-25T11:29:07-08:00
+Observed HTTP requests REST=1 GraphQL=1
+excessive 7200-second waits -> GitHub refuses run reads for its rate limits: REST until 2026-12-25T12:27:08-08:00, GraphQL until 2026-12-25T12:27:08-08:00
+Observed HTTP requests REST=1 GraphQL=1
+Waiting 61 seconds of real wall-clock time; no injected clock or product substitution
+GRAPHQL HTTP run=/octo-org/app/actions/runs/101 fact=check-suite status
+RunClosed -> closed=true error=<nil>
+Observed HTTP requests REST=1 GraphQL=2
+RESUMED restFirst=false: only expired API sent a request; other API remains held
+RunClosed -> closed=true error=<nil>
+Observed HTTP requests REST=2 GraphQL=1
+RESUMED restFirst=true: only expired API sent a request; other API remains held
+ALL LIVE LOCAL SCENARIOS PASSED

@@ -1,0 +1,23 @@
+LIVE LOCAL VALIDATION: real coordinator SDK and Service, synthetic GitHub/Actions HTTPS emulator, no tenant access
+
+SCENARIO 1: REST-first and non-rate 403 isolation
+RunWorkflow -> ".github/workflows/release.yml" error=<nil>
+RunClosed -> closed=true error=<nil>
+Observed HTTP requests REST=2 GraphQL=0
+permission refusal -> GET /repos/octo-org/app/actions/runs/101 returned HTTP 403; the sign-in needs actions=read
+permission refusal -> GET /repos/octo-org/app/actions/runs/101 returned HTTP 403; the sign-in needs actions=read
+Observed HTTP requests REST=4 GraphQL=0
+RunWorkflow -> ".github/workflows/release.yml" error=<nil>
+Observed HTTP requests REST=5 GraphQL=0
+
+SCENARIO 2: REST refusal preserves top-level ranking and cancelled-run cleanup
+time=2026-12-25T11:26:41.581-08:00 level=INFO msg="restored state" waiting=2 acquired=0 unused=0 resting=0 "resting places"=0
+2026/12/25 11:26:41 http: TLS handshake error from 127.0.0.1:58655: remote error: tls: bad certificate
+panic: session: failed to create message session: failed to do the session request: failed to create new actions service request: failed to issue update token if needed: failed to get runner registration token on refresh: failed to issue the request: request POST https://127.0.0.1:58654/api/v3/repos/octo-org/app/actions/runners/registration-token failed: failed to send request: Post "https://127.0.0.1:58654/api/v3/repos/octo-org/app/actions/runners/registration-token": tls: failed to verify certificate: x509: certificate signed by unknown authority
+
+goroutine 1 [running]:
+main.must(...)
+	{run-worktree}/.live-runchecks/main.go:27
+main.main()
+	{run-worktree}/.live-runchecks/main.go:161 +0x21c8
+exit status 2
