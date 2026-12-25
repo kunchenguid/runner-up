@@ -593,6 +593,25 @@ place rests for it. Once the time passes, the next placement starts it. The
 wait is at least a minute and at most an hour. Borrows call no GitHub and are
 not held.
 
+### When GitHub refuses a run read
+
+The coordinator reads a waiting job's workflow run for the `workflow:` [order
+rules](#order-rules), and to learn whether [GitHub closed
+it](#when-github-closes-a-job). It tries REST first. GitHub counts REST run
+reads in an hourly allowance of their own, which everything else that uses the
+sign-in spends too and `gh api rate_limit` does not show. When GitHub refuses
+one for its rate limit, the coordinator sends no more REST run reads until the
+time GitHub names, at least a minute and at most an hour later. Until then it
+reads the same facts from GitHub's GraphQL API, which has its own allowance,
+and logs `GitHub refuses run reads for its rate limit` once for that REST
+refusal. GraphQL reads the run's status from its check suite; a sign-in without
+permission to read check suites can still read the workflow file, but not
+whether the run is closed. If GitHub refuses GraphQL for a rate limit too, the
+coordinator waits for its named time, also bounded to a minute through an hour.
+While it can read neither, a job is ordered by its own workflow file and jobs
+of closed runs keep waiting, as after any failed read. Any other refusal, such as for a missing
+permission, is a failed read and changes nothing about the next one.
+
 ### Holding starts while GitHub is down
 
 > **Experimental.** The hold may change between releases (see

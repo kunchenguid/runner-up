@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 
-	"github.com/kunchenguid/runner-up/internal/plan"
+	"github.com/actions/scaleset"
 )
 
 // tokenSource gives the GitHub token for one use. The token stays in memory:
@@ -44,25 +46,36 @@ func GhToken(gh string) tokenSource {
 	}
 }
 
-// GithubAPI reads GitHub's REST API with the sign-in's token.
+// GithubAPI reads GitHub's API with the sign-in's token: REST, and GraphQL
+// for a workflow run while GitHub refuses REST run reads (github_runs.go).
 type GithubAPI struct {
 	base   string
 	token  tokenSource
 	client *http.Client
+	now    func() time.Time
+	log    *slog.Logger
+	runs   runRefusals
 }
 
 func NewGitHubAPI(token tokenSource) *GithubAPI {
-	return &GithubAPI{base: "https://api.github.com", token: token,
+	return &GithubAPI{base: "https://api.github.com", token: token, now: time.Now, log: slog.New(slog.DiscardHandler),
 		client: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
 // get reads path into v and returns the response's headers.
 func (a *GithubAPI) get(ctx context.Context, path string, v any) (http.Header, error) {
+	return a.send(ctx, http.MethodGet, path, nil, v)
+}
+
+// send makes one request, reads its answer into v and returns the response's
+// headers. The error of a request GitHub refused for its rate limit is one
+// githubWait knows.
+func (a *GithubAPI) send(ctx context.Context, method, path string, body io.Reader, v any) (http.Header, error) {
 	token, err := a.token(ctx)
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.base+path, nil)
+	req, err := http.NewRequestWithContext(ctx, method, a.base+path, body)
 	if err != nil {
 		return nil, err
 	}
@@ -75,17 +88,55 @@ func (a *GithubAPI) get(ctx context.Context, path string, v any) (http.Header, e
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		var said struct {
+			Message string `json:"message"`
+		}
+		// A body that is no JSON leaves the headers to tell the refusal.
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&said)
+		if refusedForRate(resp.StatusCode, resp.Header, said.Message) {
+			return resp.Header, fmt.Errorf("%s %s: %w", method, path, a.rateLimit(resp.StatusCode, resp.Header))
+		}
 		// GitHub's header names the permissions the endpoint accepts; quote
 		// it rather than guess.
 		if want := acceptedPermissions(resp.Header); want != "" {
-			return resp.Header, fmt.Errorf("GET %s returned HTTP %d; the sign-in needs %s", path, resp.StatusCode, want)
+			return resp.Header, fmt.Errorf("%s %s returned HTTP %d; the sign-in needs %s", method, path, resp.StatusCode, want)
 		}
-		return resp.Header, fmt.Errorf("GET %s returned HTTP %d", path, resp.StatusCode)
+		return resp.Header, fmt.Errorf("%s %s returned HTTP %d", method, path, resp.StatusCode)
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(v); err != nil {
-		return resp.Header, fmt.Errorf("GET %s returned an unreadable answer", path)
+		return resp.Header, fmt.Errorf("%s %s returned an unreadable answer", method, path)
 	}
 	return resp.Header, nil
+}
+
+// refusedForRate tells GitHub's refusal of a request for a rate limit from
+// any other: GitHub answers 403 for both a limit and a missing permission.
+func refusedForRate(status int, h http.Header, message string) bool {
+	return status == http.StatusTooManyRequests || status == http.StatusForbidden && namesRateLimit(h, message)
+}
+
+// namesRateLimit says whether a refusal's headers or message give a rate limit
+// as its reason. Only the message may tell a limit on requests made too fast.
+func namesRateLimit(h http.Header, message string) bool {
+	return h.Get("X-RateLimit-Remaining") == "0" || h.Get("Retry-After") != "" ||
+		strings.Contains(strings.ToLower(message), "secondary rate limit")
+}
+
+// rateLimit reads the wait a refusal names: Retry-After, or else the reset of
+// an allowance used up. RetryAfter stays zero when it names neither.
+func (a *GithubAPI) rateLimit(status int, h http.Header) *scaleset.RateLimitError {
+	rl := &scaleset.RateLimitError{Kind: scaleset.RateLimitSecondary, StatusCode: status}
+	if h.Get("X-RateLimit-Remaining") == "0" {
+		rl.Kind = scaleset.RateLimitPrimary
+		if reset, err := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64); err == nil {
+			rl.Reset = time.Unix(reset, 0)
+			rl.RetryAfter = max(rl.Reset.Sub(a.now()), 0)
+		}
+	}
+	if seconds, err := strconv.ParseInt(h.Get("Retry-After"), 10, 32); err == nil && seconds >= 0 {
+		rl.RetryAfter = time.Duration(seconds) * time.Second
+	}
+	return rl
 }
 
 // PullLabels reads the labels of every open pull request whose head is in
@@ -134,48 +185,6 @@ func (a *GithubAPI) PullLabels(ctx context.Context, repo string) (map[string]map
 		}
 	}
 	return nil, fmt.Errorf("pull requests of %s exceeded ten pages", repo)
-}
-
-// RunWorkflow reads a workflow run's top-level workflow file, such as
-// .github/workflows/release.yml, checking it is the run asked for.
-func (a *GithubAPI) RunWorkflow(ctx context.Context, repo string, id int64) (string, error) {
-	var run struct {
-		ID         int64  `json:"id"`
-		Path       string `json:"path"`
-		Repository struct {
-			FullName string `json:"full_name"`
-		} `json:"repository"`
-	}
-	if _, err := a.get(ctx, fmt.Sprintf("/repos/%s/actions/runs/%d", repo, id), &run); err != nil {
-		return "", err
-	}
-	p := plan.WorkflowPath(run.Path)
-	file := strings.TrimPrefix(p, ".github/workflows/")
-	if run.ID != id || run.Repository.FullName != repo || file == p || file == "" || strings.Contains(file, "/") ||
-		!(strings.HasSuffix(file, ".yml") || strings.HasSuffix(file, ".yaml")) {
-		return "", fmt.Errorf("run %d of %s has no matching workflow file", id, repo)
-	}
-	return p, nil
-}
-
-// RunClosed reads whether GitHub has closed a workflow run, checking it is
-// the run asked for: a run cancelled or finished is completed, and so is
-// every job of it, until the run is run again.
-func (a *GithubAPI) RunClosed(ctx context.Context, repo string, id int64) (bool, error) {
-	var run struct {
-		ID         int64  `json:"id"`
-		Status     string `json:"status"`
-		Repository struct {
-			FullName string `json:"full_name"`
-		} `json:"repository"`
-	}
-	if _, err := a.get(ctx, fmt.Sprintf("/repos/%s/actions/runs/%d", repo, id), &run); err != nil {
-		return false, err
-	}
-	if run.ID != id || run.Repository.FullName != repo || run.Status == "" {
-		return false, fmt.Errorf("run %d of %s has no status", id, repo)
-	}
-	return run.Status == "completed", nil
 }
 
 // SignIn reads who the token signs in as and the scopes GitHub granted it.
