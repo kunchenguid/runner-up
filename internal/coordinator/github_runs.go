@@ -30,7 +30,8 @@ type runRefusals struct {
 }
 
 // runRecord is what GitHub says of one workflow run, checked to be the run
-// asked for. Either field is empty when GitHub does not say.
+// asked for. A field is empty when GitHub does not say or, through GraphQL, was
+// not asked.
 type runRecord struct {
 	path   string // the top-level workflow file, with a ref or without
 	status string // as REST spells it, such as in_progress
@@ -39,7 +40,7 @@ type runRecord struct {
 // RunWorkflow reads a workflow run's top-level workflow file, such as
 // .github/workflows/release.yml.
 func (a *GithubAPI) RunWorkflow(ctx context.Context, repo string, id int64) (string, error) {
-	run, err := a.readRun(ctx, repo, id)
+	run, err := a.readRun(ctx, repo, id, graphFile)
 	if err != nil {
 		return "", err
 	}
@@ -56,7 +57,7 @@ func (a *GithubAPI) RunWorkflow(ctx context.Context, repo string, id int64) (str
 // finished is completed, and so is every job of it, until the run is run
 // again.
 func (a *GithubAPI) RunClosed(ctx context.Context, repo string, id int64) (bool, error) {
-	run, err := a.readRun(ctx, repo, id)
+	run, err := a.readRun(ctx, repo, id, graphStatus)
 	if err != nil {
 		return false, err
 	}
@@ -67,8 +68,8 @@ func (a *GithubAPI) RunClosed(ctx context.Context, repo string, id int64) (bool,
 }
 
 // readRun reads a run through REST, or through GraphQL while GitHub refuses
-// REST run reads for a rate limit.
-func (a *GithubAPI) readRun(ctx context.Context, repo string, id int64) (runRecord, error) {
+// REST run reads for a rate limit. GraphQL is asked only for fact.
+func (a *GithubAPI) readRun(ctx context.Context, repo string, id int64, fact graphFact) (runRecord, error) {
 	if !a.now().Before(a.runs.restRefused) {
 		run, err := a.restRun(ctx, repo, id)
 		wait, refused := githubWait(err)
@@ -83,7 +84,7 @@ func (a *GithubAPI) readRun(ctx context.Context, repo string, id int64) (runReco
 		return runRecord{}, fmt.Errorf("GitHub refuses run reads for its rate limits: REST until %s, GraphQL until %s",
 			a.runs.restRefused.Format(time.RFC3339), a.runs.graphRefused.Format(time.RFC3339))
 	}
-	run, err := a.graphRun(ctx, repo, id)
+	run, err := a.graphRun(ctx, repo, id, fact)
 	if wait, refused := githubWait(err); refused {
 		a.runs.graphRefused = a.now().Add(wait)
 	}
@@ -108,15 +109,18 @@ func (a *GithubAPI) restRun(ctx context.Context, repo string, id int64) (runReco
 	return runRecord{path: run.Path, status: run.Status}, nil
 }
 
-const runQuery = `query($url: URI!) {
-  resource(url: $url) {
-    ... on WorkflowRun { resourcePath file { path repositoryName } checkSuite { status } }
-  }
-}`
+// graphFact is the part of a workflow run one GraphQL read selects.
+type graphFact string
 
-func (a *GithubAPI) graphRun(ctx context.Context, repo string, id int64) (runRecord, error) {
+const (
+	graphFile   graphFact = "file { path repositoryName }"
+	graphStatus graphFact = "checkSuite { status }"
+)
+
+func (a *GithubAPI) graphRun(ctx context.Context, repo string, id int64, fact graphFact) (runRecord, error) {
 	page := fmt.Sprintf("/%s/actions/runs/%d", repo, id)
-	body, err := json.Marshal(map[string]any{"query": runQuery, "variables": map[string]string{"url": "https://github.com" + page}})
+	query := fmt.Sprintf("query($url: URI!) { resource(url: $url) { ... on WorkflowRun { resourcePath %s } } }", fact)
+	body, err := json.Marshal(map[string]any{"query": query, "variables": map[string]string{"url": "https://github.com" + page}})
 	if err != nil {
 		return runRecord{}, err
 	}
@@ -152,8 +156,6 @@ func (a *GithubAPI) graphRun(ctx context.Context, repo string, id int64) (runRec
 			kind = " (" + e.Type + ")"
 		}
 	}
-	// An error may cover one field, such as a check suite the sign-in may not
-	// read; the fields GitHub did answer still count.
 	found := answer.Data.Resource
 	if found.ResourcePath != page {
 		return runRecord{}, fmt.Errorf("GraphQL found no run %d of %s%s", id, repo, kind)

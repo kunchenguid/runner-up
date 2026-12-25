@@ -85,7 +85,10 @@ func (g *githubRuns) RoundTrip(r *http.Request) (*http.Response, error) {
 		case notPermitted:
 			return refuse("FORBIDDEN", "Resource not accessible by integration")
 		}
-		var asked struct{ Variables struct{ URL string } }
+		var asked struct {
+			Query     string
+			Variables struct{ URL string }
+		}
 		if err := json.NewDecoder(r.Body).Decode(&asked); err != nil {
 			return nil, err
 		}
@@ -99,15 +102,20 @@ func (g *githubRuns) RoundTrip(r *http.Request) (*http.Response, error) {
 		if g.fileRepo != "" {
 			fileRepo = g.fileRepo
 		}
-		found := map[string]any{"resourcePath": page,
-			"file":       map[string]string{"path": g.path[id], "repositoryName": fileRepo},
-			"checkSuite": map[string]string{"status": strings.ToUpper(g.status[id])}}
-		body := map[string]any{"data": map[string]any{"resource": found}}
-		if g.noChecks {
-			found["checkSuite"] = nil
-			body["errors"] = []any{map[string]any{"type": "FORBIDDEN", "message": "Resource not accessible by integration"}}
+		found := map[string]any{"resourcePath": page}
+		if strings.Contains(asked.Query, "file {") {
+			found["file"] = map[string]string{"path": g.path[id], "repositoryName": fileRepo}
 		}
-		return answer(200, body)
+		if strings.Contains(asked.Query, "checkSuite {") {
+			// GitHub's schema declares WorkflowRun.checkSuite CheckSuite!, so
+			// one the sign-in may not read makes the whole resource null.
+			if g.noChecks {
+				return answer(200, map[string]any{"data": map[string]any{"resource": nil},
+					"errors": []any{map[string]any{"type": "FORBIDDEN", "message": "Resource not accessible by integration"}}})
+			}
+			found["checkSuite"] = map[string]string{"status": strings.ToUpper(g.status[id])}
+		}
+		return answer(200, map[string]any{"data": map[string]any{"resource": found}})
 	}
 	g.restN++
 	switch g.rest {
@@ -171,7 +179,8 @@ func TestClosedRunIsForgottenWhileGitHubRefusesRunReads(t *testing.T) {
 
 // GraphQL answers less than REST where the sign-in may not read check suites
 // or the workflow file is another repository's: what it did not answer is an
-// unread fact, never a guess.
+// unread fact, never a guess, and a sign-in that may not read check suites
+// still reads the workflow.
 func TestRunFactsGraphQLDoesNotAnswerAreUnread(t *testing.T) {
 	now := time.Date(2026, 12, 25, 18, 47, 0, 0, time.UTC)
 	refusing := func() *githubRuns {
@@ -185,10 +194,10 @@ func TestRunFactsGraphQLDoesNotAnswerAreUnread(t *testing.T) {
 	gh.noChecks = true
 	api := gh.api()
 	if p, err := api.RunWorkflow(ctx, "octo-org/app", proofRun); p != ".github/workflows/proof.yml" || err != nil {
-		t.Errorf("with no check suite the workflow read %q, %v; want the file GitHub answered", p, err)
+		t.Errorf("with check suites not permitted the workflow read %q, %v; want the run's file", p, err)
 	}
 	if closed, err := api.RunClosed(ctx, "octo-org/app", proofRun); closed || err == nil {
-		t.Errorf("with no check suite the run read closed %v, %v; want an error", closed, err)
+		t.Errorf("with check suites not permitted the run read closed %v, %v; want an error", closed, err)
 	}
 
 	gh = refusing()
