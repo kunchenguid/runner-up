@@ -71,6 +71,7 @@ func Serve(ctx context.Context, cfg *config.Config, o ServeOptions) int {
 	// Each reader decides when it is needed: order rules, VM slots,
 	// placement headroom (memfloor.go, diskfloor.go), or machine checks.
 	if o.API != nil {
+		o.API.log = log
 		svc.RunReader = o.API.RunClosed
 		svc.LabelReader = o.API.PullLabels
 		svc.WorkflowReader = o.API.RunWorkflow
