@@ -19,11 +19,11 @@ import (
 // hours later. Borrows call no GitHub and are not held.
 
 const (
-	// refusalMin is the least a refusal holds starts for, when GitHub names
+	// refusalMin is the least a refusal holds requests for, when GitHub names
 	// no time or one shorter: GitHub asks for at least a minute after a
 	// secondary limit.
 	refusalMin = time.Minute
-	// refusalMax is the most a refusal holds starts for: a used-up allowance
+	// refusalMax is the most a refusal holds requests for: a used-up allowance
 	// comes back within the hour.
 	refusalMax = time.Hour
 )
