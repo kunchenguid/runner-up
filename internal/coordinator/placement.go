@@ -80,15 +80,15 @@ func (s *Service) Place(ctx context.Context) {
 // what came of it.
 func (s *Service) assignLocked(ctx context.Context, v *snapshot, a plan.Assignment, recovered bool) bool {
 	p := a.Place
-	j, ok := s.waiting[a.Job.Key()]
-	if recovered {
+	j, known := s.waiting[a.Job.Key()]
+	if recovered && !known {
 		// Only this pass has evidence for the job. It was never put in
 		// waiting and the lock has not been released since it was planned.
-		j, ok = a.Job, true
+		j = a.Job
 	}
 	// The job may have started, ended or been taken back while the runner
 	// before it in the plan started.
-	if !ok || j.TakenBack && j.BorrowID == "" {
+	if !recovered && (!known || j.TakenBack && j.BorrowID == "") {
 		return false
 	}
 	if _, ok := s.sets[setKey(j.Target, j.Pool)]; j.BorrowID == "" && (!ok || s.startsHeldLocked(s.now())) {
@@ -119,7 +119,7 @@ func (s *Service) assignLocked(ctx context.Context, v *snapshot, a plan.Assignme
 	defer done()
 	k, now, cfg := j.Key(), s.now(), s.Cfg
 	delete(s.waiting, k)
-	s.acquired[k] = acquired{Job: j, Place: p.ID, At: now, Recovered: recovered}
+	s.acquired[k] = acquired{Job: j, Place: p.ID, At: now, Recovered: !known}
 	ours := func() bool { a, ok := s.acquired[k]; return ok && a.Place == p.ID && a.At.Equal(now) }
 
 	s.mu.Unlock()
@@ -154,7 +154,7 @@ func (s *Service) assignLocked(ctx context.Context, v *snapshot, a plan.Assignme
 			next := "the job waits until GitHub takes starts again"
 			if a, ok := s.acquired[k]; ok && ours() {
 				delete(s.acquired, k)
-				if !s.requeueLocked(a) {
+				if !s.requeueLocked(a) || recovered && a.Job.TakenBack {
 					next = "will check GitHub again for the job once it takes starts again"
 				}
 			}
@@ -162,7 +162,12 @@ func (s *Service) assignLocked(ctx context.Context, v *snapshot, a plan.Assignme
 				"repo", j.Repo, "job", j.Name, "retry", wait.String(), "until", s.refuseStartsLocked(wait).Format(time.RFC3339), "err", err)
 			return true
 		}
-		// GitHub gives back an acquired job no runner took.
+		// GitHub gives back an acquired job no runner took. A recovered one
+		// is checked again.
+		if a, ok := s.acquired[k]; ok && recovered && ours() {
+			delete(s.acquired, k)
+			s.requeueLocked(a)
+		}
 		s.Log.Error("could not start a runner; the place rests a minute", "place", p.ID, "repo", j.Repo, "job", j.Name, "err", err)
 		s.cooling[p.ID] = now.Add(time.Minute)
 		return true

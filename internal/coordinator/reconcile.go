@@ -48,13 +48,15 @@ func (s *Service) reconcileLocked(ctx context.Context) {
 			return
 		}
 	}
-	for _, a := range s.acquired {
+	held := map[string]bool{}
+	for k, a := range s.acquired {
 		if a.Job.Target != name.target || a.Job.Pool != name.pool {
 			continue
 		}
 		if run, ok := readPlaceRun(cfg, a.Place); !ok || !a.startedBy(a.Place, run) || !run.Started {
 			return
 		}
+		held[k] = true
 	}
 	s.nextQueueRead = now.Add(10 * time.Second)
 	messages, page := ls.messages, ls.nextRuns
@@ -70,7 +72,7 @@ func (s *Service) reconcileLocked(ctx context.Context) {
 		covered := max(stats.TotalRunningJobs, stats.TotalRegisteredRunners, stats.TotalBusyRunners+stats.TotalIdleRunners)
 		if stats.TotalAssignedJobs > covered {
 			asked = true
-			job, more, err = s.QueueReader(read, name.target, name.pool, page)
+			job, more, err = s.QueueReader(read, name.target, name.pool, page, held)
 		}
 	}
 	readErr := read.Err()
@@ -97,8 +99,11 @@ func (s *Service) reconcileLocked(ctx context.Context) {
 	if more {
 		ls.otherRuns.number = page.number + 1
 	}
-	if _, held := s.acquired[job.Key()]; held || job.RunID == 0 {
+	if job.RunID == 0 {
 		return
+	}
+	if old, ok := s.waiting[job.Key()]; ok {
+		job = old // taken back: it keeps its place in line
 	}
 	// Let the planner account for drains and room reserved for other jobs.
 	// Never save the candidate as waiting, even if no place fits.
@@ -114,10 +119,10 @@ func (s *Service) reconcileLocked(ctx context.Context) {
 }
 
 // QueuedJob names a job still waiting for a runner of this repository's
-// pool, and says whether to try the next page of this list. Only a
-// scale set with unmet demand is asked about. The REST job id
-// is not a runner request id and cannot be used to acquire an offer.
-func (a *GithubAPI) QueuedJob(ctx context.Context, repo, pool string, page runPage) (plan.Job, bool, error) {
+// pool, passing over the held keys, and says whether to try the next page
+// of this list. Only a scale set with unmet demand is asked about. The REST
+// job id is not a runner request id and cannot be used to acquire an offer.
+func (a *GithubAPI) QueuedJob(ctx context.Context, repo, pool string, page runPage, held map[string]bool) (plan.Job, bool, error) {
 	const runsPerPage = 3
 	if wait := a.runs.restRefused.Sub(a.now()); wait > 0 {
 		return plan.Job{}, false, &scaleset.RateLimitError{RetryAfter: wait}
@@ -169,8 +174,11 @@ func (a *GithubAPI) QueuedJob(ctx context.Context, repo, pool string, page runPa
 				len(j.Labels) != 1 || !strings.EqualFold(j.Labels[0], pool) || j.Created.IsZero() || now.Sub(j.Created) < time.Minute {
 				continue
 			}
-			return plan.Job{Target: repo, Repo: repo, Pool: pool, Name: j.Name, RunID: run.ID, Assigned: true,
-				QueueTime: j.Created, SeenAt: now, HeardAt: now}, false, nil
+			job := plan.Job{Target: repo, Repo: repo, Pool: pool, Name: j.Name, RunID: run.ID, Assigned: true,
+				QueueTime: j.Created, SeenAt: now, HeardAt: now}
+			if !held[job.Key()] {
+				return job, false, nil
+			}
 		}
 	}
 	return plan.Job{}, len(runs.Runs) >= runsPerPage, nil

@@ -4,6 +4,7 @@ package coordinator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -84,6 +85,7 @@ type queuedRun struct {
 	repo                string
 	id                  int64
 	name                string
+	more                []string // jobs listed after it
 	at                  time.Time
 	status, job, label  string
 	runner, code, reads int
@@ -130,8 +132,12 @@ func (q *queuedRun) RoundTrip(r *http.Request) (*http.Response, error) {
 			body = `{"workflow_runs":[]}`
 		}
 	case r.URL.Path == fmt.Sprintf("/repos/octo-org/app/actions/runs/%d/jobs", q.id):
-		body = fmt.Sprintf(`{"jobs":[{"id":123,"run_id":%d,"name":%q,"labels":[%q],"status":%q,"runner_id":%d,"created_at":%q}]}`,
-			q.id, q.name, q.label, q.job, q.runner, q.at.Format(time.RFC3339Nano))
+		var jobs []string
+		for _, name := range append([]string{q.name}, q.more...) {
+			jobs = append(jobs, fmt.Sprintf(`{"id":123,"run_id":%d,"name":%q,"labels":[%q],"status":%q,"runner_id":%d,"created_at":%q}`,
+				q.id, name, q.label, q.job, q.runner, q.at.Format(time.RFC3339Nano)))
+		}
+		body = `{"jobs":[` + strings.Join(jobs, ",") + `]}`
 	default:
 		q.t.Errorf("unexpected read %s", r.URL)
 	}
@@ -349,10 +355,12 @@ func TestReassignmentLostAfterTakeBack(t *testing.T) {
 func TestMissingAssignmentAfterLostStart(t *testing.T) {
 	for _, tc := range []struct {
 		name, job string
+		more      []string
 		want      map[string]string
 	}{
-		{"another job", "windows", map[string]string{"box-1": proofJob, "box-2": "octo-org/app windows"}},
-		{"the same job", "linux", map[string]string{"box-1": proofJob}},
+		{"another job", "windows", nil, map[string]string{"box-1": proofJob, "box-2": "octo-org/app windows"}},
+		{"the same job", "linux", nil, map[string]string{"box-1": proofJob}},
+		{"another job behind it", "linux", []string{"windows"}, map[string]string{"box-1": proofJob, "box-2": "octo-org/app windows"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, set, q := lostAssignment(t)
@@ -361,7 +369,7 @@ func TestMissingAssignmentAfterLostStart(t *testing.T) {
 			h.want(map[string]string{"box-1": proofJob})
 			markStarted(t, h.cfg, "box-1")
 			set.stats = scaleset.RunnerScaleSetStatistic{TotalAssignedJobs: 2, TotalRunningJobs: 1, TotalRegisteredRunners: 1, TotalBusyRunners: 1}
-			q.name = tc.job
+			q.name, q.more = tc.job, tc.more
 			for range 2 {
 				h.now = h.now.Add(time.Minute)
 				h.svc.Place(context.Background())
@@ -369,6 +377,91 @@ func TestMissingAssignmentAfterLostStart(t *testing.T) {
 			h.want(tc.want)
 			if set.reads != 3 || set.nextID != len(tc.want) {
 				t.Fatalf("set reads %d, started %d runners, want 3 and %d", set.reads, set.nextID, len(tc.want))
+			}
+		})
+	}
+}
+
+// The runner whose start message was lost can also have ended. Its job
+// must not hold up the next missing one until the start timeout.
+func TestMissingAssignmentAfterLostStartAndEnd(t *testing.T) {
+	h, set, q := lostAssignment(t)
+	h.now = h.now.Add(time.Minute)
+	h.svc.Place(context.Background())
+	h.want(map[string]string{"box-1": proofJob})
+	h.launcher.finish(t, "box-1")
+	q.name = "windows"
+	for range 2 {
+		h.now = h.now.Add(time.Minute)
+		h.svc.Tidy(context.Background())
+		h.svc.Place(context.Background())
+	}
+	h.want(map[string]string{"box-1": "octo-org/app windows"})
+	if set.nextID != 2 {
+		t.Fatalf("started %d runners for two jobs", set.nextID)
+	}
+}
+
+// A job GitHub took back keeps its place in line until it is assigned
+// again, even if a runner was started for it meanwhile and never took it.
+func TestTakenBackJobKeepsItsPlaceInLineAfterRecovery(t *testing.T) {
+	m := loadFixture(t, "assigned-started.json").Messages[1]
+	assigned := m.Message.JobAssignedMessages[0].JobMessageBase
+	for _, tc := range []struct {
+		name   string
+		refuse error
+		after  func(*harness)
+		log    string
+	}{
+		{"start refused", rateLimited(5 * time.Minute), nil, "will check GitHub again for the job once it takes starts again"},
+		{"start failed", errors.New("no such host"), nil, "could not start a runner"},
+		{"runner ended", nil, func(h *harness) {
+			h.launcher.giveUp(t, "box-1")
+			h.svc.Tidy(context.Background())
+		}, "the job waits again"},
+		{"runner took another job", nil, func(h *harness) {
+			run, _ := readPlaceRun(h.cfg, "box-1")
+			other := assigned
+			other.JobDisplayName, other.JobID = "windows", "other-job"
+			h.handle(m.Repo, m.Label, &scaleset.RunnerScaleSetMessage{JobStartedMessages: []*scaleset.JobStarted{{
+				RunnerName: run.RunnerName, JobMessageBase: other}}})
+		}, "its own job waits again"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, set, q := lostAssignment(t)
+			one := occupy(t, h.cfg, "box-1")
+			occupy(t, h.cfg, "box-2")
+			h.handle(m.Repo, m.Label, &m.Message)
+			h.handle(m.Repo, m.Label, &scaleset.RunnerScaleSetMessage{JobCompletedMessages: []*scaleset.JobCompleted{{
+				JobMessageBase: assigned, Result: "canceled"}}})
+			one.Close()
+			q.status, q.at = "in_progress", m.At.Add(-time.Hour)
+			set.refuse = func() error { return tc.refuse }
+			for i := 0; i < 2 && !strings.Contains(q.log.String(), "found a queued job"); i++ {
+				h.now = h.now.Add(time.Minute)
+				h.svc.Place(context.Background())
+			}
+			if tc.after != nil {
+				h.want(map[string]string{"box-1": proofJob, "box-2": suite})
+				tc.after(h)
+			}
+			if !strings.Contains(q.log.String(), tc.log) {
+				t.Errorf("want %q in the log: %s", tc.log, q.log.String())
+			}
+			if len(h.svc.waiting) != 1 || len(h.svc.acquired) != 0 {
+				t.Fatalf("waiting %v, acquired %v, want the job waiting", h.svc.waiting, h.svc.acquired)
+			}
+			for _, j := range h.svc.waiting {
+				if !j.TakenBack {
+					t.Error("the job reads as assigned before GitHub assigned it again")
+				}
+			}
+			h.now = h.now.Add(time.Second)
+			h.svc.Handle(m.Repo, m.Label, &m.Message)
+			for _, j := range h.svc.waiting {
+				if j.TakenBack || !j.QueueTime.Equal(m.At) || !j.SeenAt.Equal(m.At) {
+					t.Errorf("assigned again as %+v, want it in line from %s", j, m.At)
+				}
 			}
 		})
 	}

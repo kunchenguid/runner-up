@@ -560,10 +560,10 @@ placing the jobs it knows, the coordinator checks one repository scale set
 at a time, at most once every ten seconds and once a minute per set. It
 skips sets with jobs waiting or runners not yet known to have taken a job;
 a job whose assignment GitHub took back does not count as waiting. If
-GitHub counts more assigned jobs than runners, the coordinator alternates between queued
-workflow runs and runs in progress. Each check reads up to three runs
-from one list and the first hundred jobs of each. After a full page with
-no match, the next check of that list starts on the following page.
+GitHub counts more assigned jobs than runners, the coordinator alternates
+between queued workflow runs and runs in progress. Each check reads up to
+three runs from one list and the first hundred jobs of each. After a full
+page with no match, the next check of that list starts on the following page.
 
 A job queued for at least a minute with just the pool's label and no runner
 can then get a runner in a free place. GitHub still chooses which job the

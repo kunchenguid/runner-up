@@ -421,19 +421,23 @@ func (s *Service) retireLocked(p config.Place) {
 		if _, kept := s.unused[unusedKey(run)]; !kept && run.RunnerID > 0 && !removed {
 			s.unused[unusedKey(run)] = run
 		}
-		for k, a := range s.acquired {
-			if a.startedBy(p.ID, run) {
-				delete(s.acquired, k)
-				next := "the job waits again"
-				if !s.requeueLocked(a) {
-					next = "will check GitHub again for the job"
-				}
-				s.Log.Info("the runner ended before its job reached it; "+next, "place", p.ID,
-					"repo", a.Job.Repo, "job", a.Job.Name, "runner", run.RunnerName)
-			}
-		}
-		s.saveLocked()
 	}
+	for k, a := range s.acquired {
+		if !a.startedBy(p.ID, run) {
+			continue
+		}
+		delete(s.acquired, k)
+		if run.Started {
+			continue
+		}
+		next := "the job waits again"
+		if !s.requeueLocked(a) {
+			next = "will check GitHub again for the job"
+		}
+		s.Log.Info("the runner ended before its job reached it; "+next, "place", p.ID,
+			"repo", a.Job.Repo, "job", a.Job.Name, "runner", run.RunnerName)
+	}
+	s.saveLocked()
 	if err := s.recordUsage(p, run); err != nil {
 		s.Log.Warn("could not retain resource readings", "place", p.ID, "err", err)
 	}
