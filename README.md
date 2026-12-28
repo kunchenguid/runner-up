@@ -568,9 +568,10 @@ page with no match, the next check of that list starts on the following page.
 A job queued for at least a minute with just the pool's label and no runner
 can then get a runner in a free place. GitHub still chooses which job the
 runner takes. An offer with the same run and job name still waits for a
-place as usual, since two jobs can share a name. A failed read starts
-nothing. This check cannot recover an offer GitHub has yet to assign, or
-find a repository from an organization's scale set counts.
+place as usual, since two jobs can share a name. If the runner takes no job
+or another one, the coordinator checks GitHub again before it starts another.
+A failed read starts nothing. This check cannot recover an offer GitHub has
+yet to assign, or find a repository from an organization's scale set counts.
 
 ### When GitHub closes a job
 
@@ -630,6 +631,11 @@ coordinator waits for its named time, also bounded to a minute through an hour.
 While it can read neither, a job is ordered by its own workflow file and jobs
 of closed runs keep waiting, as after any failed read. Any other refusal, such as for a missing
 permission, is a failed read and changes nothing about the next one.
+
+The check for [an assignment that never
+arrived](#when-a-jobs-assignment-never-arrives) reads through REST only. A
+rate limit refusal of either kind of read holds both back from REST, and the
+check waits until REST takes reads again.
 
 ### Holding starts while GitHub is down
 

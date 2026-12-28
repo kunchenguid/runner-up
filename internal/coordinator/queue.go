@@ -222,8 +222,7 @@ func (s *Service) forPlanLocked(j plan.Job) plan.Job {
 // expireLocked forgets jobs GitHub has certainly given up on: a job that
 // waited over a day, and an acquired job no runner took within the start and
 // boot allowance. A job whose own runner has not started stays acquired while
-// that runner lives, and once it has ended waits again, in line from where it
-// was, as retireLocked does.
+// that runner lives, and once it has ended is requeued as retireLocked does.
 func (s *Service) expireLocked() {
 	now := s.now()
 	for k, j := range s.waiting {

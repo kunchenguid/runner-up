@@ -92,8 +92,8 @@ type departedPlace struct {
 //     check.go, outage.go): which machines rest, which macOS VMs each Mac runs, the free
 //     memory and disk readings that gate placement, what each machine's check
 //     says, and GitHub's latest reported status
-//   - reads (reads.go, closedruns.go): what it read from GitHub's API for the
-//     order rules and about quiet runs
+//   - reads (reads.go, closedruns.go, reconcile.go): what it read from GitHub's
+//     API for the order rules, about quiet runs and for missing assignments
 //
 // and, within each placement pass, a snapshot of the places (snapshot.go).
 //

@@ -8,8 +8,9 @@ import (
 )
 
 // reads is what the coordinator read from GitHub's API: the order rules'
-// pull request labels and top-level workflows, and which quiet runs GitHub
-// has closed (closedruns.go). Only placement passes read, one at a time, and
+// pull request labels and top-level workflows, which quiet runs GitHub has
+// closed (closedruns.go), and when it may next look for a missing assignment
+// (reconcile.go). Only placement passes read, one at a time, and
 // never with mu held.
 type reads struct {
 	// The readers the order rules need, set only when the rules use them.

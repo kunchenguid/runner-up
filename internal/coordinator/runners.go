@@ -385,11 +385,12 @@ func (s *Service) recordGiveUpsLocked(idle []idleRunner, answers []giveUpAnswer)
 // saved before its place.json goes. The job it was started for waits again,
 // in line from where it was: GitHub keeps an assigned job assigned to the
 // scale set and sends nothing more, so a job dropped here would never be
-// placed again. A run that could not reach its machine's agent rests the
-// machine, and one whose runner failed to start rests the place
-// (failedstart.go). A departed place's run ran as the setup had the place
-// then; once it is retired the place is forgotten or, where the setup still
-// has it, takes jobs as the setup has it now.
+// placed again. Only a job found by the check for missing assignments is
+// dropped, for that check to find again (requeueLocked). A run that could not
+// reach its machine's agent rests the machine, and one whose runner failed to
+// start rests the place (failedstart.go). A departed place's run ran as the
+// setup had the place then; once it is retired the place is forgotten or,
+// where the setup still has it, takes jobs as the setup has it now.
 func (s *Service) retireLocked(p config.Place) {
 	if d, ok := s.departed[p.ID]; ok {
 		p = d
