@@ -46,10 +46,12 @@ type acquired struct {
 
 // A missing assignment was confirmed only for the pass that started its
 // runner. If the runner did not take it, check again before starting another.
-func (s *Service) requeueLocked(a acquired) {
+// It reports whether the job waits again.
+func (s *Service) requeueLocked(a acquired) bool {
 	if !a.Recovered {
 		s.waiting[a.Job.Key()] = a.Job
 	}
+	return !a.Recovered
 }
 
 // startedBy says whether run is the one the coordinator started in place for
@@ -176,8 +178,11 @@ func (s *Service) handBackLocked(target, pool, runner string, started []string) 
 			continue
 		}
 		delete(s.acquired, k)
-		s.requeueLocked(a)
-		s.Log.Info("the runner took another job of its scale set; its own job waits again", "place", a.Place, "job", a.Job.Name)
+		next := "its own job waits again"
+		if !s.requeueLocked(a) {
+			next = "will check GitHub again for its own job"
+		}
+		s.Log.Info("the runner took another job of its scale set; "+next, "place", a.Place, "job", a.Job.Name)
 	}
 }
 

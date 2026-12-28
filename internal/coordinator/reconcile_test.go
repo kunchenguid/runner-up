@@ -237,6 +237,9 @@ func TestMissingAssignmentIsCheckedAgainAfterRunnerLoss(t *testing.T) {
 	h.svc.Tidy(context.Background())
 	h.svc.Place(context.Background())
 	h.want(nil)
+	if log := q.log.String(); strings.Contains(log, "waits again") || !strings.Contains(log, "will check GitHub again for the job") {
+		t.Errorf("the log says a job no longer held waits: %s", log)
+	}
 	if set.reads != 2 {
 		t.Fatalf("asked about the set %d times, want again after the runner was lost", set.reads)
 	}
@@ -313,4 +316,60 @@ func TestMissingAssignmentKeepsItsPageWhileRefused(t *testing.T) {
 	h.now = h.now.Add(time.Minute)
 	h.svc.Place(context.Background())
 	h.want(map[string]string{"box-1": proofJob})
+}
+
+// GitHub can take a waiting job's assignment back and assign it again in a
+// message that never arrives. The job must not wait for that message.
+func TestReassignmentLostAfterTakeBack(t *testing.T) {
+	m := loadFixture(t, "assigned-started.json").Messages[1]
+	h, set, _ := lostAssignment(t)
+	one := occupy(t, h.cfg, "box-1")
+	occupy(t, h.cfg, "box-2")
+	h.handle(m.Repo, m.Label, &m.Message)
+	h.handle(m.Repo, m.Label, &scaleset.RunnerScaleSetMessage{JobCompletedMessages: []*scaleset.JobCompleted{{
+		JobMessageBase: m.Message.JobAssignedMessages[0].JobMessageBase, Result: "canceled",
+	}}})
+	if len(h.svc.waiting) != 1 {
+		t.Fatalf("waiting %v, want the job taken back", h.svc.waiting)
+	}
+	one.Close()
+	for range 2 {
+		h.now = h.now.Add(time.Minute)
+		h.svc.Place(context.Background())
+	}
+	h.want(map[string]string{"box-1": proofJob, "box-2": suite})
+	if len(h.svc.waiting) != 0 || len(h.svc.acquired) != 1 || set.nextID != 1 {
+		t.Fatalf("waiting %v, acquired %v, started %d runners for one job", h.svc.waiting, h.svc.acquired, set.nextID)
+	}
+}
+
+// The message that a runner took its job can be lost too. Its place says
+// the job started, so another missing job need not wait for that message,
+// and the first job gets no second runner.
+func TestMissingAssignmentAfterLostStart(t *testing.T) {
+	for _, tc := range []struct {
+		name, job string
+		want      map[string]string
+	}{
+		{"another job", "windows", map[string]string{"box-1": proofJob, "box-2": "octo-org/app windows"}},
+		{"the same job", "linux", map[string]string{"box-1": proofJob}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, set, q := lostAssignment(t)
+			h.now = h.now.Add(time.Minute)
+			h.svc.Place(context.Background())
+			h.want(map[string]string{"box-1": proofJob})
+			markStarted(t, h.cfg, "box-1")
+			set.stats = scaleset.RunnerScaleSetStatistic{TotalAssignedJobs: 2, TotalRunningJobs: 1, TotalRegisteredRunners: 1, TotalBusyRunners: 1}
+			q.name = tc.job
+			for range 2 {
+				h.now = h.now.Add(time.Minute)
+				h.svc.Place(context.Background())
+			}
+			h.want(tc.want)
+			if set.reads != 3 || set.nextID != len(tc.want) {
+				t.Fatalf("set reads %d, started %d runners, want 3 and %d", set.reads, set.nextID, len(tc.want))
+			}
+		})
+	}
 }

@@ -151,11 +151,14 @@ func (s *Service) assignLocked(ctx context.Context, v *snapshot, a plan.Assignme
 		if wait, ok := githubWait(err); ok {
 			// GitHub refused to register the runner: no runner will take
 			// the job, so it waits again, in line from where it was.
+			next := "the job waits until GitHub takes starts again"
 			if a, ok := s.acquired[k]; ok && ours() {
 				delete(s.acquired, k)
-				s.requeueLocked(a)
+				if !s.requeueLocked(a) {
+					next = "will check GitHub again for the job once it takes starts again"
+				}
 			}
-			s.Log.Warn("GitHub refused a runner start; the job waits until GitHub takes starts again", "place", p.ID,
+			s.Log.Warn("GitHub refused a runner start; "+next, "place", p.ID,
 				"repo", j.Repo, "job", j.Name, "retry", wait.String(), "until", s.refuseStartsLocked(wait).Format(time.RFC3339), "err", err)
 			return true
 		}

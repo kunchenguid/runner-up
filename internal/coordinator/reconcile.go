@@ -44,12 +44,15 @@ func (s *Service) reconcileLocked(ctx context.Context) {
 	// The counts don't name jobs. Let known work go first so it cannot
 	// be mistaken for a missing assignment.
 	for _, j := range s.waiting {
-		if j.Target == name.target && j.Pool == name.pool {
+		if j.Target == name.target && j.Pool == name.pool && !j.TakenBack {
 			return
 		}
 	}
 	for _, a := range s.acquired {
-		if a.Job.Target == name.target && a.Job.Pool == name.pool {
+		if a.Job.Target != name.target || a.Job.Pool != name.pool {
+			continue
+		}
+		if run, ok := readPlaceRun(cfg, a.Place); !ok || !a.startedBy(a.Place, run) || !run.Started {
 			return
 		}
 	}
@@ -94,7 +97,7 @@ func (s *Service) reconcileLocked(ctx context.Context) {
 	if more {
 		ls.otherRuns.number = page.number + 1
 	}
-	if job.RunID == 0 {
+	if _, held := s.acquired[job.Key()]; held || job.RunID == 0 {
 		return
 	}
 	// Let the planner account for drains and room reserved for other jobs.

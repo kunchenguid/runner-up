@@ -558,8 +558,9 @@ rests its machine instead.
 A repository's scale set can go quiet while a job waits for a runner. After
 placing the jobs it knows, the coordinator checks one repository scale set
 at a time, at most once every ten seconds and once a minute per set. It
-skips sets with jobs waiting or runners starting. If GitHub counts more
-assigned jobs than runners, the coordinator alternates between queued
+skips sets with jobs waiting or runners not yet known to have taken a job;
+a job whose assignment GitHub took back does not count as waiting. If
+GitHub counts more assigned jobs than runners, the coordinator alternates between queued
 workflow runs and runs in progress. Each check reads up to three runs
 from one list and the first hundred jobs of each. After a full page with
 no match, the next check of that list starts on the following page.

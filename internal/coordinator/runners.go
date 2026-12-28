@@ -424,8 +424,11 @@ func (s *Service) retireLocked(p config.Place) {
 		for k, a := range s.acquired {
 			if a.startedBy(p.ID, run) {
 				delete(s.acquired, k)
-				s.requeueLocked(a)
-				s.Log.Info("the runner ended before its job reached it; the job waits again", "place", p.ID,
+				next := "the job waits again"
+				if !s.requeueLocked(a) {
+					next = "will check GitHub again for the job"
+				}
+				s.Log.Info("the runner ended before its job reached it; "+next, "place", p.ID,
 					"repo", a.Job.Repo, "job", a.Job.Name, "runner", run.RunnerName)
 			}
 		}
