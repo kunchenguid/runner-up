@@ -57,7 +57,7 @@ func (s *Service) Place(ctx context.Context) {
 				progressed = true
 				break
 			}
-			if s.assignLocked(ctx, v, a) {
+			if s.assignLocked(ctx, v, a, false) {
 				progressed = true
 			}
 		}
@@ -65,6 +65,7 @@ func (s *Service) Place(ctx context.Context) {
 			break
 		}
 	}
+	s.reconcileLocked(ctx)
 	s.advanceDrainsLocked()
 	s.noteWasteLocked()
 	s.logWaitsLocked()
@@ -77,9 +78,14 @@ func (s *Service) Place(ctx context.Context) {
 // acquire the job, register the job's runner and launch it, so nothing done
 // meanwhile places the job or the place twice. It takes mu again to record
 // what came of it.
-func (s *Service) assignLocked(ctx context.Context, v *snapshot, a plan.Assignment) bool {
+func (s *Service) assignLocked(ctx context.Context, v *snapshot, a plan.Assignment, recovered bool) bool {
 	p := a.Place
 	j, ok := s.waiting[a.Job.Key()]
+	if recovered {
+		// Only this pass has evidence for the job. It was never put in
+		// waiting and the lock has not been released since it was planned.
+		j, ok = a.Job, true
+	}
 	// The job may have started, ended or been taken back while the runner
 	// before it in the plan started.
 	if !ok || j.TakenBack && j.BorrowID == "" {
@@ -113,7 +119,7 @@ func (s *Service) assignLocked(ctx context.Context, v *snapshot, a plan.Assignme
 	defer done()
 	k, now, cfg := j.Key(), s.now(), s.Cfg
 	delete(s.waiting, k)
-	s.acquired[k] = acquired{Job: j, Place: p.ID, At: now}
+	s.acquired[k] = acquired{Job: j, Place: p.ID, At: now, Recovered: recovered}
 	ours := func() bool { a, ok := s.acquired[k]; return ok && a.Place == p.ID && a.At.Equal(now) }
 
 	s.mu.Unlock()
@@ -125,7 +131,7 @@ func (s *Service) assignLocked(ctx context.Context, v *snapshot, a plan.Assignme
 		// GitHub did not answer: the job waits on, in line from where it was.
 		if a, ok := s.acquired[k]; ok && ours() {
 			delete(s.acquired, k)
-			s.waiting[k] = a.Job
+			s.requeueLocked(a)
 		}
 		if wait, ok := githubWait(err); ok {
 			s.Log.Warn("GitHub refused to acquire a job; jobs wait until it takes starts again", "repo", j.Repo,
@@ -147,7 +153,7 @@ func (s *Service) assignLocked(ctx context.Context, v *snapshot, a plan.Assignme
 			// the job, so it waits again, in line from where it was.
 			if a, ok := s.acquired[k]; ok && ours() {
 				delete(s.acquired, k)
-				s.waiting[k] = a.Job
+				s.requeueLocked(a)
 			}
 			s.Log.Warn("GitHub refused a runner start; the job waits until GitHub takes starts again", "place", p.ID,
 				"repo", j.Repo, "job", j.Name, "retry", wait.String(), "until", s.refuseStartsLocked(wait).Format(time.RFC3339), "err", err)

@@ -20,6 +20,10 @@ type reads struct {
 	// with it (closedruns.go).
 	RunReader func(context.Context, string, int64) (bool, error)
 
+	// QueueReader finds a queued job for a set missing an assignment.
+	QueueReader   func(context.Context, string, string, runPage) (plan.Job, bool, error)
+	nextQueueRead time.Time
+
 	runsChecked  map[workflowRun]time.Time
 	runReads     []time.Time
 	labelsRead   map[string]time.Time

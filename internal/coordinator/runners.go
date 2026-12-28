@@ -424,7 +424,7 @@ func (s *Service) retireLocked(p config.Place) {
 		for k, a := range s.acquired {
 			if a.startedBy(p.ID, run) {
 				delete(s.acquired, k)
-				s.waiting[k] = a.Job
+				s.requeueLocked(a)
 				s.Log.Info("the runner ended before its job reached it; the job waits again", "place", p.ID,
 					"repo", a.Job.Repo, "job", a.Job.Name, "runner", run.RunnerName)
 			}

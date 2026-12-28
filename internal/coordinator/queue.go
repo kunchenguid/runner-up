@@ -38,9 +38,18 @@ func newQueue() queue {
 }
 
 type acquired struct {
-	Job   plan.Job  `json:"job"`
-	Place string    `json:"place"`
-	At    time.Time `json:"at"`
+	Job       plan.Job  `json:"job"`
+	Place     string    `json:"place"`
+	At        time.Time `json:"at"`
+	Recovered bool      `json:"recovered,omitempty"`
+}
+
+// A missing assignment was confirmed only for the pass that started its
+// runner. If the runner did not take it, check again before starting another.
+func (s *Service) requeueLocked(a acquired) {
+	if !a.Recovered {
+		s.waiting[a.Job.Key()] = a.Job
+	}
 }
 
 // startedBy says whether run is the one the coordinator started in place for
@@ -92,7 +101,9 @@ func (s *Service) waitLocked(j plan.Job) {
 		// a second runner would wait for nothing. Once that runner is gone,
 		// GitHub has given the job back.
 		if s.runnerAlive(a.Place) {
+			a.Recovered = false
 			a.Job.TakenBack, a.Job.JobID, a.Job.HeardAt = false, j.JobID, j.HeardAt
+			a.Job.Workflow = j.Workflow
 			s.acquired[k] = a
 			return
 		}
@@ -157,14 +168,15 @@ func (s *Service) handBackLocked(target, pool, runner string, started []string) 
 			continue
 		}
 		if freed != nil {
-			s.acquired[k] = acquired{Job: a.Job, Place: freed.Place, At: freed.At}
+			a.Place, a.At = freed.Place, freed.At
+			s.acquired[k] = a
 			s.Log.Info("the runner took another job of its scale set; its own job goes to the runner started for that one",
 				"place", a.Place, "job", a.Job.Name, "to", freed.Place)
 			freed = nil
 			continue
 		}
 		delete(s.acquired, k)
-		s.waiting[k] = a.Job
+		s.requeueLocked(a)
 		s.Log.Info("the runner took another job of its scale set; its own job waits again", "place", a.Place, "job", a.Job.Name)
 	}
 }
@@ -181,19 +193,25 @@ func (s *Service) waitingLocked() []plan.Job {
 		if _, ok := s.sets[setKey(j.Target, j.Pool)]; j.BorrowID == "" && (!ok || j.TakenBack || refused) {
 			continue
 		}
-		j.Size = s.Cfg.PoolSize(j.Pool)
-		j.DiskMB = s.Cfg.PoolDiskMB(j.Pool)
-		if j.BorrowID == "" {
-			j.Estimate = s.timings[j.TimingKey()]
-		}
-		j.RunWorkflow = s.runWorkflows[workflowRun{j.Repo, j.RunID}].path
-		if ref := j.LabelRef(); ref != "" {
-			j.Labels = s.labels[j.Repo][ref]
-		}
-		j.Drain = s.drainFor(j)
-		out = append(out, j)
+		out = append(out, s.forPlanLocked(j))
 	}
 	return out
+}
+
+// forPlanLocked fills in the size, order and drain of a waiting job or
+// one found by checking for missing assignments.
+func (s *Service) forPlanLocked(j plan.Job) plan.Job {
+	j.Size = s.Cfg.PoolSize(j.Pool)
+	j.DiskMB = s.Cfg.PoolDiskMB(j.Pool)
+	if j.BorrowID == "" {
+		j.Estimate = s.timings[j.TimingKey()]
+	}
+	j.RunWorkflow = s.runWorkflows[workflowRun{j.Repo, j.RunID}].path
+	if ref := j.LabelRef(); ref != "" {
+		j.Labels = s.labels[j.Repo][ref]
+	}
+	j.Drain = s.drainFor(j)
+	return j
 }
 
 // expireLocked forgets jobs GitHub has certainly given up on: a job that
@@ -220,7 +238,7 @@ func (s *Service) expireLocked() {
 		}
 		delete(s.acquired, k)
 		if own {
-			s.waiting[k] = a.Job
+			s.requeueLocked(a)
 		}
 	}
 }

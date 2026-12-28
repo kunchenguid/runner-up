@@ -85,6 +85,17 @@ type setClient struct {
 	id      int
 }
 
+func (c *setClient) Statistics(ctx context.Context) (*scaleset.RunnerScaleSetStatistic, error) {
+	set, err := c.client.GetRunnerScaleSetByID(ctx, c.id)
+	if err != nil {
+		return nil, err
+	}
+	if set == nil || set.ID != c.id || set.Statistics == nil {
+		return nil, fmt.Errorf("GitHub gave no statistics for scale set %d", c.id)
+	}
+	return set.Statistics, nil
+}
+
 func (c *setClient) AcquireJobs(ctx context.Context, ids []int64) ([]int64, error) {
 	return c.session.AcquireJobs(ctx, ids)
 }

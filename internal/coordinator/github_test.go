@@ -49,6 +49,8 @@ func TestASessionSignsInWithGhsCurrentToken(t *testing.T) {
 			// Inside the client's minute of margin, so each call signs in
 			// again, as the first call after the hour does.
 			fmt.Fprintf(w, `{"url":%q,"token":%q}`, srv.URL+"/tenant/", adminToken(time.Now().Add(30*time.Second)))
+		case r.Method == http.MethodGet && strings.HasSuffix(path, "/runnerscalesets/1"):
+			fmt.Fprint(w, `{"id":1,"statistics":{"totalAssignedJobs":2,"totalRunningJobs":1}}`)
 		case r.Method == http.MethodPost && strings.HasSuffix(path, "/runnerscalesets/1/sessions"):
 			fmt.Fprintf(w, `{"sessionId":"6b3c5a1e-8f2d-4c7a-9e1b-2d4f6a8c0e13","ownerName":"runner-up-test","messageQueueUrl":%q,"messageQueueAccessToken":"queue-token","statistics":{}}`,
 				srv.URL+"/queue")
@@ -81,6 +83,9 @@ func TestASessionSignsInWithGhsCurrentToken(t *testing.T) {
 	opened := len(signIns)
 	mu.Unlock()
 
+	if got, err := set.Statistics(ctx); err != nil || got.TotalAssignedJobs != 2 || got.TotalRunningJobs != 1 {
+		t.Fatalf("statistics after gh's token changed = %v, %v; want two assigned, one running", got, err)
+	}
 	if got, err := set.AcquireJobs(ctx, []int64{7}); err != nil || !slices.Equal(got, []int64{7}) {
 		t.Fatalf("acquire after gh's token changed = %v, %v; want [7]", got, err)
 	}

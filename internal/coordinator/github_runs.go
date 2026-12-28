@@ -57,6 +57,12 @@ func (a *GithubAPI) RunClosed(ctx context.Context, repo string, id int64) (bool,
 	return run.status == "completed", nil
 }
 
+func (a *GithubAPI) refuseREST(err error, wait time.Duration) {
+	a.runs.restRefused = a.now().Add(wait)
+	a.log.Warn("GitHub refuses run reads for its rate limit; reading runs through GraphQL",
+		"until", a.runs.restRefused.Format(time.RFC3339), "err", err)
+}
+
 // readRun reads a run through REST, or through GraphQL while GitHub refuses
 // REST run reads for a rate limit (README, "When GitHub refuses a run read").
 // REST comes first because a sign-in allowed to read runs may lack permission
@@ -69,9 +75,7 @@ func (a *GithubAPI) readRun(ctx context.Context, repo string, id int64, fact gra
 		if !refused {
 			return run, err
 		}
-		a.runs.restRefused = a.now().Add(wait)
-		a.log.Warn("GitHub refuses run reads for its rate limit; reading runs through GraphQL",
-			"until", a.runs.restRefused.Format(time.RFC3339), "err", err)
+		a.refuseREST(err, wait)
 	}
 	if a.now().Before(a.runs.graphRefused) {
 		return runRecord{}, fmt.Errorf("GitHub refuses run reads for its rate limits: REST until %s, GraphQL until %s",

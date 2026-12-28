@@ -73,6 +73,7 @@ func Serve(ctx context.Context, cfg *config.Config, o ServeOptions) int {
 	if o.API != nil {
 		o.API.log = log
 		svc.RunReader = o.API.RunClosed
+		svc.QueueReader = o.API.QueuedJob
 		svc.LabelReader = o.API.PullLabels
 		svc.WorkflowReader = o.API.RunWorkflow
 	}

@@ -553,6 +553,24 @@ shows a resting place and when it takes jobs again. An agent killed outright
 says nothing, and its place takes a job at once; one that cannot be reached
 rests its machine instead.
 
+### When a job's assignment never arrives
+
+A repository's scale set can go quiet while a job waits for a runner. After
+placing the jobs it knows, the coordinator checks one repository scale set
+at a time, at most once every ten seconds and once a minute per set. It
+skips sets with jobs waiting or runners starting. If GitHub counts more
+assigned jobs than runners, the coordinator alternates between queued
+workflow runs and runs in progress. Each check reads up to three runs
+from one list and the first hundred jobs of each. After a full page with
+no match, the next check of that list starts on the following page.
+
+A job queued for at least a minute with just the pool's label and no runner
+can then get a runner in a free place. GitHub still chooses which job the
+runner takes. An offer with the same run and job name still waits for a
+place as usual, since two jobs can share a name. A failed read starts
+nothing. This check cannot recover an offer GitHub has yet to assign, or
+find a repository from an organization's scale set counts.
+
 ### When GitHub closes a job
 
 When GitHub says a job was cancelled before a runner took it, the job's scale
