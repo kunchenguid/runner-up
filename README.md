@@ -392,6 +392,38 @@ pool sizes (see [Job sizes and readings](#job-sizes-and-readings)); for borrows,
 [Borrowing a virtual Mac](#borrowing-a-virtual-mac); to let some jobs run on
 places with nothing else running, see [Draining places](#draining-places).
 
+Pass `--json` to either command to get the same facts as one JSON object. Later
+versions only add fields. Times are RFC 3339 in UTC, empty lists are `[]`, and
+fields marked `?` are left out when they do not apply. On an error, standard
+output is empty.
+
+`runner-up status --json`:
+
+- `stateAvailable`: whether the coordinator's saved state could be read; without
+  it, `waiting`, `diskStopped` and `starting` are empty
+- `places[]`: `id`, `machine`, `provider`, `cores`, `memoryMB`, `state` (`free`,
+  `busy`, `resting` or `drained`), `reason?`, `allowedPools?`, `drainedFor?`,
+  `since?`, `failedStarts?`, `until?`, `job?` (`kind`: `job` or `borrow`,
+  `repo?`, `name`, `started?`, `since?`). `reason` is text for a
+  person; what an error or a check says is only in the text output.
+- `hold?`: `active`, `components`, `since?`, `error?`
+- `drains[]`: `label`, `places`, `jobs`, `repo?`, `since?`, `phase`, `detail?`
+- `waiting[]`: `kind`, `repo?`, `pool`, `name`, `since?`
+- `diskStopped[]`: `repo`, `job`, `place`, `at?`, `freeMB`, `lineMB`,
+  `writtenMB`, `workflowRunId?`
+- `starting[]`: `repo`, `pool`, `name`, `place`
+
+`runner-up usage --json`:
+
+- `pools[]`: `pool`, `configuredSize` (`cores`, `memoryMB`; `null` when the pool
+  uses each place's size), `records`
+- `records[]`: `startedAt?`, `machine`, `provider`, `reservation` (`cores`,
+  `memoryMB`), `usage` (`null` when no reading is available)
+- `usage`: `scope`, `peakCores`, `peakMemoryMB`, `samples`, `seconds`,
+  `incomplete`, `readAboveGuestSize?`. An unmeasured reading (`process-group`
+  `peakCores` with fewer than 2 samples) or a reading above a tart guest's size
+  is `null`.
+
 ### Windows machines
 
 > **Experimental.** Account and Hyper-V places have not yet run anyone's daily

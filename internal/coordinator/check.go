@@ -137,7 +137,10 @@ type checkVerdict struct {
 	pools []string
 	// why says why the machine does not take every pool, or "" when it does.
 	// It changes only when the cause does, so it can be logged on a change.
-	why string
+	// plainWhy is why without what an error or the check itself says, which
+	// may name hosts and paths.
+	why      string
+	plainWhy string
 	// failed: the check was read and counts as failed, which may end jobs.
 	// Without a reading the machine only takes nothing new.
 	failed bool
@@ -149,7 +152,7 @@ type checkVerdict struct {
 
 func (s *Service) checkVerdict(m config.Machine) checkVerdict {
 	none := func(why string, failed bool) checkVerdict {
-		return checkVerdict{pools: []string{}, why: why, failed: failed}
+		return checkVerdict{pools: []string{}, why: why, plainWhy: why, failed: failed}
 	}
 	if m.CheckMaxAgeSeconds == 0 {
 		return checkVerdict{}
@@ -159,7 +162,9 @@ func (s *Service) checkVerdict(m config.Machine) checkVerdict {
 	case !ok:
 		return none("check not read yet", false)
 	case r.Err != "":
-		return none("check unread: "+r.Err, false)
+		v := none("check unread: "+r.Err, false)
+		v.plainWhy = "check unread"
+		return v
 	// runner-up status has no clock of its own: it says what the coordinator
 	// last read.
 	case s.now != nil && s.now().Sub(r.At) > memReadStale():
@@ -182,11 +187,16 @@ func (s *Service) checkVerdict(m config.Machine) checkVerdict {
 	}
 	switch {
 	case !r.Pass:
-		return none("check failed"+reason, true)
+		v := none("check failed"+reason, true)
+		v.plainWhy = "check failed"
+		return v
 	case r.Pools != nil && len(r.Pools) == 0:
-		return none("check takes no pool"+reason, false)
+		v := none("check takes no pool"+reason, false)
+		v.plainWhy = "check takes no pool"
+		return v
 	case r.Pools != nil:
-		return checkVerdict{pools: r.Pools, why: "check takes only " + strings.Join(r.Pools, ", ") + reason, reason: reason}
+		return checkVerdict{pools: r.Pools, why: "check takes only " + strings.Join(r.Pools, ", ") + reason,
+			plainWhy: "check takes none of this place's pools", reason: reason}
 	}
 	return checkVerdict{}
 }
@@ -200,6 +210,16 @@ func (s *Service) CheckStatus(p config.Place) (resting, narrowed string) {
 		return fmt.Sprintf("check failed: its result is %s old, over the %s maximum", v.age, v.limit), "check"
 	}
 	return v.why, "check" + v.reason
+}
+
+// CheckStatusPlain is CheckStatus for machine-readable output, without error
+// text or what the check itself says.
+func (s *Service) CheckStatusPlain(p config.Place) (resting, narrowed string) {
+	v := s.checkVerdict(s.Cfg.Machine(p.Machine))
+	if v.age > 0 {
+		return fmt.Sprintf("check failed: its result is %s old, over the %s maximum", v.age, v.limit), "check"
+	}
+	return v.plainWhy, "check"
 }
 
 // CheckedPools are the pools place p takes under its machine's check, and why
