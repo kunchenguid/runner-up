@@ -1475,7 +1475,7 @@ cannot read. It allows every other job from the repository itself. Set
 - **Every place but a Docker place downloads the runner.** Each machine
   downloads the runner release once, checks it against a pinned checksum, and
   keeps it; a Hyper-V VM or an Apple container guest downloads and checks it
-  afresh for each job. The version is pinned (2.338.1), and runners never
+  afresh for each job. The version is pinned (2.338.2), and runners never
   update themselves.
 - **A check is only as good as its last run.** A machine that starts failing
   keeps taking jobs until its timer runs the check again and the coordinator

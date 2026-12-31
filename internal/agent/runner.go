@@ -14,15 +14,15 @@ import (
 
 // Every place runs this version of GitHub's runner. Its scale sets turn
 // updates off, so a newer runner is a change here.
-const runnerVersion = "2.338.1"
+const runnerVersion = "2.338.2"
 
 // runnerSHA256 are the published SHA-256 sums of the runner's Linux and macOS
 // release archives, from its release page.
 var runnerSHA256 = map[string]string{
-	"linux-x64":   "08e9ccb3604d2462c24b5e33604dc30810296ca15cc65f23cffd4317eb144c37",
-	"linux-arm64": "475e0c149fd3b611610127b9664ba5bacf5c6928795cc448ab520bb5f324bede",
-	"osx-x64":     "f06e329ffe90a2a4bda8b460a20b9e26dcb7525a093bf9b4f89125c72bc1f39e",
-	"osx-arm64":   "52c3fb801b931fbd454979bae5ec3443ea3da2c4a1b4c44fa546fb630d61a0a9",
+	"linux-x64":   "baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40",
+	"linux-arm64": "670adb2f268fe21dcbb58b3db0e0aa9d5b3bddfe2c651481336e561ff86de945",
+	"osx-x64":     "109fff505a34014a7e8d1acb850c33d404811102f572b8fb9788e2fff013cc49",
+	"osx-arm64":   "25a065af409ffa317ab4d5a3b614dd15fc9c40f2172bc1b35a1b1258e919a388",
 }
 
 // runnerArchive, when set at build time (-ldflags -X
@@ -34,8 +34,8 @@ var runnerArchive string
 // runnerWindowsSHA256 are the same for its Windows release archives, by
 // architecture.
 var runnerWindowsSHA256 = map[string]string{
-	"x64":   "478f533ac2c349040fbaea7e158f7f7d0235085cf35bc81f661af0c715207ff9",
-	"arm64": "424fa096d48a7e082f13025fc5c01048520e39164e720a27130490f2dd86701d",
+	"x64":   "a1f17aa987fc8158bc7521d284912267a0d01b7c2c4684b33c86783b5e8221cc",
+	"arm64": "0790e3f586c2c5388ed8e293e7cef01bd0e8a2c5c68dd0a628f848b61da4b3a7",
 }
 
 // runnerArch is the runner's name for this machine's architecture.
