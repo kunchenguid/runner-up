@@ -190,6 +190,12 @@ func (s *Service) PlaceBusy(p config.Place) (bool, BusyReason) {
 	return s.snapshotLocked().busy(p, true, 0)
 }
 
+// PlaceBusyStatus is PlaceBusy with a plain reason that omits file paths and
+// ssh/agent errors, for machine-readable output.
+func (s *Service) PlaceBusyStatus(p config.Place) (bool, BusyReason, string) {
+	return s.snapshotLocked().busyDetail(p, true, 0)
+}
+
 // PlaceBusyFor reads one place for a job of pool, sized for the pool. Its own
 // lock says whether its runner or borrow supervisor is alive. A place is also
 // busy while its size does not fit beside the other runs, within the
@@ -201,6 +207,12 @@ func (s *Service) PlaceBusy(p config.Place) (bool, BusyReason) {
 // never starts a second job in a place.
 func (s *Service) PlaceBusyFor(p config.Place, pool string) (bool, BusyReason) {
 	return s.snapshotLocked().busy(s.Cfg.SizePlace(p, pool), true, s.Cfg.PoolDiskMB(pool))
+}
+
+// PlaceBusyStatusFor is PlaceBusyFor with a plain reason that omits file paths
+// and ssh/agent errors, for machine-readable output.
+func (s *Service) PlaceBusyStatusFor(p config.Place, pool string) (bool, BusyReason, string) {
+	return s.snapshotLocked().busyDetail(s.Cfg.SizePlace(p, pool), true, s.Cfg.PoolDiskMB(pool))
 }
 
 // BusyReason says why a place is busy: one of the reasons below, or what
@@ -223,44 +235,49 @@ func (r BusyReason) Runs() bool { return r == BusyJob || r == BusyBorrow }
 // resources it leaves out what depends on the job's size and disk, which the
 // planner reads from headroom.
 func (v *snapshot) busy(p config.Place, resources bool, diskMB int) (bool, BusyReason) {
+	busy, why, _ := v.busyDetail(p, resources, diskMB)
+	return busy, why
+}
+
+func (v *snapshot) busyDetail(p config.Place, resources bool, diskMB int) (bool, BusyReason, string) {
 	st := v.place(p.ID)
 	if st.unreadable {
-		return true, BusyUnreadable
+		return true, BusyUnreadable, string(BusyUnreadable)
 	}
 	if st.alive {
 		if st.hasRun && st.run.BorrowID != "" {
-			return true, BusyBorrow
+			return true, BusyBorrow, string(BusyBorrow)
 		}
-		return true, BusyJob
+		return true, BusyJob, string(BusyJob)
 	}
 	if resources {
-		if why := v.tight(p, share(p)); why != "" {
-			return true, BusyReason(why)
+		if why, plain := v.tight(p, share(p)); why != "" {
+			return true, BusyReason(why), plain
 		}
 	}
 	if why := v.vmLimitFull(p); why != "" {
-		return true, BusyReason(why)
+		return true, BusyReason(why), why
 	}
 	if resources {
-		if why := v.underDiskFloor(v.s.Cfg.Machine(p.Machine), p.ID, diskMB); why != "" {
-			return true, BusyReason(why)
+		if why, plain := v.underDiskFloor(v.s.Cfg.Machine(p.Machine), p.ID, diskMB); why != "" {
+			return true, BusyReason(why), plain
 		}
 	}
-	return false, ""
+	return false, "", ""
 }
 
 // tight says why a job of size sh does not fit in place p beside its
 // machine's other runs, or "" when it fits: within its budget, then under its
 // free-memory floor (memfloor.go). A machine with neither always fits.
-func (v *snapshot) tight(p config.Place, sh config.Share) string {
+func (v *snapshot) tight(p config.Place, sh config.Share) (detail, plain string) {
 	m := v.s.Cfg.Machine(p.Machine)
 	if why := v.overBudget(m, p, sh); why != "" {
-		return why
+		return why, why
 	}
 	if m.MinAvailableMemoryMB > 0 {
 		return v.underFloor(m, p.ID, sh.MemoryMB)
 	}
-	return ""
+	return "", ""
 }
 
 // overBudget says why a job of size sh does not fit in place p within its

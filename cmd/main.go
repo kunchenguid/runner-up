@@ -24,8 +24,6 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -155,6 +153,7 @@ func Main() {
 	// Place runners and borrows are started by the coordinator, never by a
 	// person; only they take these.
 	var borrowID, placeID, pool *string
+	var jsonOut *bool
 	switch name {
 	case "run-place":
 		placeID = fs.String("place", "", "place to run")
@@ -162,6 +161,8 @@ func Main() {
 	case "run-borrow":
 		placeID = fs.String("place", "", "place to run the borrow in")
 		borrowID = fs.String("borrow", "", "borrow request")
+	case "status", "usage":
+		jsonOut = fs.Bool("json", false, "write machine-readable JSON")
 	}
 	if code, stop := cli.Parse(fs, args, false); stop {
 		os.Exit(code)
@@ -184,8 +185,14 @@ func Main() {
 	case "run-place":
 		os.Exit(coordinator.RunPlace(cfg, *placeID, *pool))
 	case "status":
+		if *jsonOut {
+			os.Exit(statusJSON(cfg, os.Stdout, os.Stderr))
+		}
 		os.Exit(status(cfg, os.Stdout))
 	case "usage":
+		if *jsonOut {
+			os.Exit(usageReportJSON(cfg, os.Stdout, os.Stderr))
+		}
 		os.Exit(usageReport(cfg, os.Stdout, os.Stderr))
 	case "check-config":
 		os.Exit(checkConfig(cfg, os.Stdout))
@@ -242,77 +249,50 @@ func updateProgram(cfg *config.Config, configPath string, w, errw io.Writer) int
 // status prints each place, the drains and the waiting jobs, for a person or
 // a check.
 func status(cfg *config.Config, w io.Writer) int {
-	var st coordinator.SavedState
-	saved := config.ReadJSON(filepath.Join(cfg.StateDir, "state.json"), &st) == nil
-	// Restore machine readings and departed places, whose live runners still
-	// reserve room even though the setup no longer lists their places.
-	svc := coordinator.NewStatusService(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), st)
-	drains := coordinator.Drains(cfg)
-	drainedFor := map[string]string{}
-	for _, d := range slices.Backward(drains) {
-		if d.Phase != coordinator.DrainDone {
-			for _, id := range d.Places {
-				drainedFor[id] = d.Label
-			}
-		}
-	}
-	for _, p := range cfg.Places() {
-		busy, why := svc.PlaceBusy(p)
-		if len(p.Pools) > 0 {
-			busy, why = svc.PlaceBusyFor(p, p.Pools[0])
-		}
-		if busy {
-			for _, pool := range p.Pools {
-				if occupied, _ := svc.PlaceBusyFor(p, pool); !occupied {
-					busy, why = false, ""
-					break
-				}
-			}
-		}
-		pools, checkWhy := svc.CheckedPools(p)
-		checkResting, checkNarrowed := svc.CheckStatus(p)
+	out := buildStatus(cfg)
+	for _, p := range out.Places {
 		state := "free"
-		if checkWhy != "" {
-			state = "free, takes only " + strings.Join(pools, ", ") + " (" + checkNarrowed + ")"
-		}
-		// A machine that does not answer is not read, so its check says
-		// nothing new.
-		if _, down := st.Unreachable[p.Machine]; len(pools) == 0 && !why.Runs() && !down {
-			state = "resting (" + checkResting + ")"
-		} else if busy {
-			state = "busy (" + string(why) + ")"
-		} else if since, ok := st.Unreachable[p.Machine]; ok {
-			state = "resting (agent unreachable since " + since.Local().Format(time.RFC3339) + ")"
-		} else if r, ok := st.FailedStarts[p.ID]; ok && time.Now().Before(r.Until) {
-			state = "resting (" + r.FailedStarts() + " in a row; takes jobs again at " + r.Until.Local().Format(time.RFC3339) + ")"
-		} else if label, ok := drainedFor[p.ID]; ok {
-			state = fmt.Sprintf("drained (for %q)", label)
+		switch p.State {
+		case "free":
+			if len(p.AllowedPools) > 0 {
+				state = "free, takes only " + strings.Join(p.AllowedPools, ", ") + " (" + p.TextReason + ")"
+			}
+		case "busy":
+			state = "busy (" + p.TextReason + ")"
+		case "resting":
+			if !p.Since.IsZero() {
+				state = "resting (" + p.TextReason + " since " + p.Since.Local().Format(time.RFC3339) + ")"
+			} else if !p.Until.IsZero() {
+				state = "resting (" + p.TextReason + "; takes jobs again at " + p.Until.Local().Format(time.RFC3339) + ")"
+			} else {
+				state = "resting (" + p.TextReason + ")"
+			}
+		case "drained":
+			state = fmt.Sprintf("drained (for %q)", p.DrainedFor)
 		}
 		job := ""
-		var run coordinator.PlaceRun
-		if why.Runs() && config.ReadJSON(filepath.Join(cfg.PlaceDir(p.ID), "place.json"), &run) == nil {
-			started := "waiting for its job"
-			if run.Started {
-				started = "running"
+		if p.Job != nil {
+			if p.Job.Kind == "borrow" {
+				job = fmt.Sprintf(": borrow %q since %s", p.Job.Name, p.Job.Since.Local().Format(time.RFC3339))
+			} else {
+				started := "waiting for its job"
+				if p.Job.Started != nil && *p.Job.Started {
+					started = "running"
+				}
+				job = fmt.Sprintf(": %s %q %s", p.Job.Repo, p.Job.Name, started)
 			}
-			job = fmt.Sprintf(": %s %q %s", run.Repo, run.JobName, started)
-			if run.BorrowID != "" {
-				job = fmt.Sprintf(": borrow %q since %s", run.JobName, run.LaunchedAt.Local().Format(time.RFC3339))
-			}
-		}
-		if why.Runs() {
-			sh := svc.Reservation(p)
-			p.Cores, p.MemoryMB = sh.Cores, sh.MemoryMB
 		}
 		fmt.Fprintf(w, "place %s on %s (%s, %d cores, %d MB) %s%s\n", p.ID, p.Machine, p.Provider, p.Cores, p.MemoryMB, state, job)
 	}
-	if cfg.HoldWhileGitHubDown && svc.Outage.Down {
-		fmt.Fprintf(w, "hold: GitHub reports an outage (%s) since %s; no job is acquired and no runner registered; running jobs carry on\n",
-			strings.Join(svc.Outage.Components, ", "), svc.Outage.Since.Local().Format(time.RFC3339))
-	} else if cfg.HoldWhileGitHubDown && svc.Outage.Err != "" {
-		fmt.Fprintf(w, "hold: GitHub's status could not be read (%s); no start is held\n", svc.Outage.Err)
+	if out.Hold != nil {
+		if out.Hold.Active {
+			fmt.Fprintf(w, "hold: GitHub reports an outage (%s) since %s; no job is acquired and no runner registered; running jobs carry on\n",
+				strings.Join(out.Hold.Components, ", "), out.Hold.Since.Local().Format(time.RFC3339))
+		} else if out.Hold.TextError != "" {
+			fmt.Fprintf(w, "hold: GitHub's status could not be read (%s); no start is held\n", out.Hold.TextError)
+		}
 	}
-	for _, d := range drains {
+	for _, d := range out.Drains {
 		jobs := make([]string, len(d.Jobs))
 		for i, name := range d.Jobs {
 			jobs[i] = strconv.Quote(name)
@@ -321,29 +301,33 @@ func status(cfg *config.Config, w io.Writer) int {
 			jobs[0] = d.Repo + " " + jobs[0]
 		}
 		phase := "waiting for the coordinator"
-		if d.Phase != "" {
-			phase = string(d.Phase)
+		if d.Phase != "waiting" {
+			phase = d.Phase
 			if d.Detail != "" {
 				phase += ": " + d.Detail
 			}
 		}
 		fmt.Fprintf(w, "drain %q of %s for %s since %s: %s\n", d.Label, strings.Join(d.Places, ", "), strings.Join(jobs, ", "),
-			d.Queued.Local().Format(time.RFC3339), phase)
+			d.Since.Local().Format(time.RFC3339), phase)
 	}
-	if saved {
-		for _, j := range st.Waiting {
-			if j.BorrowID != "" {
-				fmt.Fprintf(w, "waiting borrow %s %q since %s\n", j.Pool, j.Name, j.QueueTime.Local().Format(time.RFC3339))
-				continue
-			}
-			fmt.Fprintf(w, "waiting %s %s %q since %s\n", j.Repo, j.Pool, j.Name, j.QueueTime.Local().Format(time.RFC3339))
+	for _, j := range out.Waiting {
+		if j.Kind == "borrow" {
+			fmt.Fprintf(w, "waiting borrow %s %q since %s\n", j.Pool, j.Name, j.Since.Local().Format(time.RFC3339))
+			continue
 		}
-		for _, d := range st.DiskStopped {
-			fmt.Fprintln(w, d.Line())
-		}
-		for _, a := range st.Acquired {
-			fmt.Fprintf(w, "starting %s %s %q in %s\n", a.Job.Repo, a.Job.Pool, a.Job.Name, a.Place)
-		}
+		fmt.Fprintf(w, "waiting %s %s %q since %s\n", j.Repo, j.Pool, j.Name, j.Since.Local().Format(time.RFC3339))
+	}
+	for _, d := range out.DiskStopped {
+		fmt.Fprintln(w, coordinator.DiskStopped{
+			DiskStop:      coordinator.DiskStop{At: d.At, FreeMB: d.FreeMB, LineMB: d.LineMB, WrittenMB: d.WrittenMB},
+			Place:         d.Place,
+			Repo:          d.Repo,
+			Job:           d.Job,
+			WorkflowRunID: d.WorkflowRunID,
+		}.Line())
+	}
+	for _, a := range out.Starting {
+		fmt.Fprintf(w, "starting %s %s %q in %s\n", a.Repo, a.Pool, a.Name, a.Place)
 	}
 	return 0
 }
@@ -380,7 +364,7 @@ func checkConfig(cfg *config.Config, w io.Writer) int {
 }
 
 func usageReport(cfg *config.Config, w, errw io.Writer) int {
-	records, err := coordinator.ReadUsage(cfg)
+	out, err := buildUsage(cfg)
 	if err != nil {
 		fmt.Fprintln(errw, "could not read resource readings:", err)
 		return 1
@@ -389,46 +373,37 @@ func usageReport(cfg *config.Config, w, errw io.Writer) int {
 	fmt.Fprintln(w, "process-group: a host job's processes, memory as summed RSS; it can miss detached work.")
 	fmt.Fprintln(w, "guest: a whole tart guest, read from its kernel.")
 	fmt.Fprintln(w, "A guest value above the guest's size cannot be its use and is not shown. Allow headroom before changing a size.")
-	for _, p := range cfg.Pools {
-		if p.Cores > 0 {
-			fmt.Fprintf(w, "pool %s: configured %d cores, %d MB\n", p.Label, p.Cores, p.MemoryMB)
+	for _, p := range out.Pools {
+		if p.ConfiguredSize != nil {
+			fmt.Fprintf(w, "pool %s: configured %d cores, %d MB\n", p.Pool, p.ConfiguredSize.Cores, p.ConfiguredSize.MemoryMB)
 		} else {
-			fmt.Fprintf(w, "pool %s: uses each place's size\n", p.Label)
+			fmt.Fprintf(w, "pool %s: uses each place's size\n", p.Pool)
 		}
-		n := 0
-		for _, r := range records {
-			if r.Pool != p.Label {
-				continue
-			}
-			n++
+		for _, r := range p.Records {
 			fmt.Fprintf(w, "  %s %s/%s reserved %d cores, %d MB: ", r.StartedAt.Local().Format(time.RFC3339), r.Machine, r.Provider, r.Reservation.Cores, r.Reservation.MemoryMB)
 			if r.Usage == nil {
 				fmt.Fprintln(w, "readings unavailable")
 				continue
 			}
 			u := r.Usage
-			cores, memory := fmt.Sprintf("%.2f cores", u.PeakCores), fmt.Sprintf("%.1f MB", u.PeakMemoryMB)
-			// tart sizes a guest to its reservation, so a guest cannot use
-			// more; a reading above it is not a measurement of the guest.
-			above := false
-			if u.Scope == "guest" {
-				if c := r.Reservation.Cores; c > 0 && u.PeakCores > float64(c) {
-					cores, above = "cores unavailable", true
-				}
-				if m := r.Reservation.MemoryMB; m > 0 && u.PeakMemoryMB > float64(m) {
-					memory, above = "memory unavailable", true
-				}
+			cores := "cores unavailable"
+			if u.TextPeakCores != nil {
+				cores = fmt.Sprintf("%.2f cores", *u.TextPeakCores)
+			}
+			memory := "memory unavailable"
+			if u.PeakMemoryMB != nil {
+				memory = fmt.Sprintf("%.1f MB", *u.PeakMemoryMB)
 			}
 			fmt.Fprintf(w, "peak %s, %s (%s, %d samples, %.1fs", cores, memory, u.Scope, u.Samples, u.Seconds)
 			if u.Incomplete {
 				fmt.Fprint(w, ", incomplete")
 			}
-			if above {
+			if u.ReadAboveGuestSize {
 				fmt.Fprint(w, "; read above the guest's size")
 			}
 			fmt.Fprintln(w, ")")
 		}
-		if n == 0 {
+		if len(p.Records) == 0 {
 			fmt.Fprintln(w, "  no finished-job readings yet")
 		}
 	}

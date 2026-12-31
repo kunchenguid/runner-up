@@ -114,10 +114,10 @@ func (v *snapshot) placeWhy(p config.Place, j plan.Job, now time.Time) string {
 	if sh.Cores == 0 {
 		sh = share(p)
 	}
-	if why := v.tight(p, sh); why != "" {
+	if why, _ := v.tight(p, sh); why != "" {
 		return why
 	}
-	if why := v.underDiskFloor(s.Cfg.Machine(p.Machine), p.ID, j.DiskMB); why != "" {
+	if why, _ := v.underDiskFloor(s.Cfg.Machine(p.Machine), p.ID, j.DiskMB); why != "" {
 		return why
 	}
 	return "free, kept for a job ahead in line"

@@ -144,19 +144,21 @@ type diskFloor struct {
 	path string
 	// held is what the machine's running places need (PlaceRun.DiskMB).
 	held int
-	// unread says why there is no reading.
-	unread string
+	// unread says why there is no reading; unreadPlain omits ssh/agent errors.
+	unread      string
+	unreadPlain string
 }
 
 func (v *snapshot) diskFloor(m config.Machine, except string) diskFloor {
 	r, ok := v.s.Disk[m.Name]
 	switch {
 	case !ok:
-		return diskFloor{unread: "free disk not read yet"}
+		return diskFloor{unread: "free disk not read yet", unreadPlain: "free disk not read yet"}
 	case r.Err != "":
-		return diskFloor{unread: "free disk unread: " + r.Err}
+		return diskFloor{unread: "free disk unread: " + r.Err, unreadPlain: "free disk unread"}
 	case v.s.now != nil && v.s.now().Sub(r.At) > memReadStale():
-		return diskFloor{unread: "free disk not read since " + r.At.Format(time.RFC3339)}
+		msg := "free disk not read since " + r.At.Format(time.RFC3339)
+		return diskFloor{unread: msg, unreadPlain: msg}
 	}
 	f := diskFloor{free: r.FreeMB, path: r.Path}
 	for _, q := range v.livePlaces(m.Name, except) {
@@ -198,17 +200,17 @@ func (f diskFloor) left(floor int) int {
 
 // underDiskFloor says why a job whose pool needs diskMB does not start on
 // machine m, beside its places but except, or "" when it may or the
-// machine's free disk does not count.
-func (v *snapshot) underDiskFloor(m config.Machine, except string, diskMB int) string {
+// machine's free disk does not count. plain omits paths and ssh/agent errors.
+func (v *snapshot) underDiskFloor(m config.Machine, except string, diskMB int) (detail, plain string) {
 	if !v.countsDisk(m) {
-		return ""
+		return "", ""
 	}
 	f := v.diskFloor(m, except)
 	if f.unread != "" {
-		return f.unread
+		return f.unread, f.unreadPlain
 	}
 	if diskMB <= f.left(m.MinFreeDiskMB) {
-		return ""
+		return "", ""
 	}
 	var under []string
 	if m.MinFreeDiskMB > 0 {
@@ -220,5 +222,7 @@ func (v *snapshot) underDiskFloor(m config.Machine, except string, diskMB int) s
 	if diskMB > 0 {
 		under = append(under, fmt.Sprintf("%d MB for this job", diskMB))
 	}
-	return fmt.Sprintf("free disk %d MB at %s, under %s", f.free, f.path, strings.Join(under, " + "))
+	need := strings.Join(under, " + ")
+	return fmt.Sprintf("free disk %d MB at %s, under %s", f.free, f.path, need),
+		fmt.Sprintf("free disk %d MB, under %s", f.free, need)
 }

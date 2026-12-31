@@ -50,6 +50,15 @@ type OutageReading struct {
 	Err string `json:"err,omitempty"`
 }
 
+// PlainErr is a plain summary of Err for machine-readable output, without
+// network error text or addresses, or "" when Err is empty.
+func (r OutageReading) PlainErr() string {
+	if r.Err == "" {
+		return ""
+	}
+	return "status page unread"
+}
+
 // statusReader reads GitHub's status.
 type statusReader func(ctx context.Context) ([]string, error)
 

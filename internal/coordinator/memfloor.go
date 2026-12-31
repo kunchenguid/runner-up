@@ -127,19 +127,21 @@ type memoryFloor struct {
 	free, own int
 	// reserved is what its running places reserve.
 	reserved int
-	// unread says why there is no reading.
-	unread string
+	// unread says why there is no reading; unreadPlain omits ssh/agent errors.
+	unread      string
+	unreadPlain string
 }
 
 func (v *snapshot) memoryFloor(m config.Machine, except string) memoryFloor {
 	r, ok := v.s.Memory[m.Name]
 	switch {
 	case !ok:
-		return memoryFloor{unread: "free memory not read yet"}
+		return memoryFloor{unread: "free memory not read yet", unreadPlain: "free memory not read yet"}
 	case r.Err != "":
-		return memoryFloor{unread: "free memory unread: " + r.Err}
+		return memoryFloor{unread: "free memory unread: " + r.Err, unreadPlain: "free memory unread"}
 	case v.s.now != nil && v.s.now().Sub(r.At) > memReadStale():
-		return memoryFloor{unread: "free memory not read since " + r.At.Format(time.RFC3339)}
+		msg := "free memory not read since " + r.At.Format(time.RFC3339)
+		return memoryFloor{unread: msg, unreadPlain: msg}
 	}
 	f := memoryFloor{free: r.AvailableMB}
 	for _, q := range v.livePlaces(m.Name, except) {
@@ -166,13 +168,14 @@ func (f memoryFloor) left(floor int) int {
 
 // underFloor says why a job of memoryMB does not start on machine m under
 // its free-memory floor, beside its places but except, or "" when it may.
-func (v *snapshot) underFloor(m config.Machine, except string, memoryMB int) string {
+// plain omits ssh/agent errors.
+func (v *snapshot) underFloor(m config.Machine, except string, memoryMB int) (detail, plain string) {
 	f := v.memoryFloor(m, except)
 	if f.unread != "" {
-		return f.unread
+		return f.unread, f.unreadPlain
 	}
 	if memoryMB <= f.left(m.MinAvailableMemoryMB) {
-		return ""
+		return "", ""
 	}
 	why := fmt.Sprintf("free memory %d MB", f.free)
 	if f.own > 0 {
@@ -182,5 +185,6 @@ func (v *snapshot) underFloor(m config.Machine, except string, memoryMB int) str
 	if f.reserved > 0 {
 		why += fmt.Sprintf(" + %d MB its places reserve", f.reserved)
 	}
-	return why + fmt.Sprintf(" + %d MB for this job", memoryMB)
+	why += fmt.Sprintf(" + %d MB for this job", memoryMB)
+	return why, why
 }
