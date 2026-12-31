@@ -30,6 +30,21 @@ import (
 // before it clones, in case a VM started since the coordinator last looked.
 type tartProvider struct{}
 
+// tartNetwork owns the agent's network and the descriptor passed to Tart.
+// err is published by closing done. stop requests an orderly shutdown.
+type tartNetwork struct {
+	guest *os.File
+	done  chan struct{}
+	err   error
+	stop  context.CancelFunc
+}
+
+func (n *tartNetwork) close() {
+	n.stop()
+	n.guest.Close()
+	<-n.done
+}
+
 // MacOSVMLimit is the Virtualization framework's limit on macOS virtual
 // machines running at once on one Mac.
 const MacOSVMLimit = 2
@@ -94,6 +109,10 @@ func (p tartProvider) clean(ctx context.Context, a *AgentRun) error {
 }
 
 func (p tartProvider) run(ctx context.Context, a *AgentRun, jit string, out io.Writer) error {
+	return p.runJob(ctx, a, jit, out, startTartNetwork)
+}
+
+func (p tartProvider) runJob(ctx context.Context, a *AgentRun, jit string, out io.Writer, startNetwork func(context.Context) (*tartNetwork, error)) (runErr error) {
 	if msg := tartReady(); msg != "ok" {
 		return errors.New(msg)
 	}
@@ -127,15 +146,15 @@ func (p tartProvider) run(ctx context.Context, a *AgentRun, jit string, out io.W
 		return fmt.Errorf("tart set: %s", FirstLine(string(b), err))
 	}
 
-	boot := exec.Command("tart", "run", "--no-graphics", "--dir="+tartShareName+":"+share+":ro", vm)
-	boot.Stdout, boot.Stderr = out, out
-	boot.WaitDelay = 5 * time.Second
-	if err := boot.Start(); err != nil {
-		return fmt.Errorf("tart run: %w", err)
-	}
-	vmDone := make(chan struct{})
-	go func() { boot.Wait(); close(vmDone) }()
+	args := []string{"run", "--no-graphics", "--dir=" + tartShareName + ":" + share + ":ro"}
+	var boot *exec.Cmd
+	var vmDone chan struct{}
+	// Tear down the network before stopping Tart. Closing Tart's end of
+	// the link during an orderly stop otherwise looks like a link failure.
 	defer func() {
+		if vmDone == nil {
+			return
+		}
 		boot.Process.Signal(syscall.SIGTERM)
 		select {
 		case <-vmDone:
@@ -144,6 +163,46 @@ func (p tartProvider) run(ctx context.Context, a *AgentRun, jit string, out io.W
 			<-vmDone
 		}
 	}()
+	var network *tartNetwork
+	if a.TartNetwork != "" {
+		network, err = startNetwork(ctx)
+		if err != nil {
+			return fmt.Errorf("start isolated Tart network: %w", err)
+		}
+		defer func() {
+			network.close()
+			if network.err != nil {
+				runErr = fmt.Errorf("isolated Tart network exited: %w", network.err)
+			}
+		}()
+		// A failed frame link or local service must stop the job, including
+		// a boot in progress. Neither startup nor teardown retries with NAT.
+		netCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		go func() {
+			select {
+			case <-network.done:
+				cancel()
+			case <-netCtx.Done():
+			}
+		}()
+		ctx = netCtx
+		args = append(args, "--net-fd=3")
+	}
+	boot = exec.Command("tart", append(args, vm)...)
+	if network != nil {
+		boot.ExtraFiles = []*os.File{network.guest}
+	}
+	boot.Stdout, boot.Stderr = out, out
+	boot.WaitDelay = 5 * time.Second
+	if err := boot.Start(); err != nil {
+		return fmt.Errorf("tart run: %w", err)
+	}
+	if network != nil {
+		network.guest.Close()
+	}
+	vmDone = make(chan struct{})
+	go func() { boot.Wait(); close(vmDone) }()
 	if err := waitForGuest(ctx, vm, a.BootTimeout, vmDone); err != nil {
 		return err
 	}

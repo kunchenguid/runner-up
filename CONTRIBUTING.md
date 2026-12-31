@@ -108,10 +108,18 @@ silicon and [Tart](https://tart.run) installed:
 make test-real-tart
 ```
 
-It runs every test named `TestRealTart` in `cmd/` against a private Tart store,
-and fails rather than skips when Tart is missing. Name any new test against
-real Tart `TestRealTart...` so this check runs it; `internal/ciguard` fails
-when one is left out.
+The check runs tests named `TestRealTart...` in `cmd/` and `internal/agent/`
+against private Tart stores. It fails when Tart is missing.
+`internal/ciguard` checks that the Make target selects the real-Tart tests.
+
+To include the isolated-network probe, set `RUNNER_UP_TART_TEST_HOME` to the
+absolute path of a separate Tart store with no local VMs. Set
+`RUNNER_UP_TART_TEST_IMAGE` to a macOS OCI image cached in that store. The probe
+starts a stand-in runner, not a GitHub Actions runner. Optionally set
+`RUNNER_UP_TART_HOST_IP` to the Mac's fixture IPv4 address and
+`RUNNER_UP_TART_PEERS` to space-separated `IPv4:port` pairs for TCP listeners
+you control. The probe checks that the host can reach each listener before
+and after the guest fails to connect.
 
 ## Reporting Issues
 
