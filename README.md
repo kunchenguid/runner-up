@@ -407,8 +407,9 @@ output is empty.
   `repo?`, `name`, `started?`, `since?`). `reason` is text for a
   person; what an error or a check says is only in the text output.
 - `hold?`: `active`, `components`, `since?`, `error?`
-- `drains[]`: `label`, `places`, `jobs`, `repo?`, `since?`, `phase`, `detail?`
-- `waiting[]`: `kind`, `repo?`, `pool`, `name`, `since?`
+- `drains[]`: `label`, `places`, `jobs`, `repo?`, `since?`, `phase` (`waiting`,
+  `draining`, `admitting`, `running` or `done`), `detail?`
+- `waiting[]`: `kind` (`job` or `borrow`), `repo?`, `pool`, `name`, `since?`
 - `diskStopped[]`: `repo`, `job`, `place`, `at?`, `freeMB`, `lineMB`,
   `writtenMB`, `workflowRunId?`
 - `starting[]`: `repo`, `pool`, `name`, `place`
