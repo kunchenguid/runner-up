@@ -23,6 +23,7 @@ import (
 
 // SetClient is what the coordinator needs from one runner scale set.
 type SetClient interface {
+	Statistics(context.Context) (*scaleset.RunnerScaleSetStatistic, error)
 	AcquireJobs(ctx context.Context, requestIDs []int64) ([]int64, error)
 	GenerateJIT(ctx context.Context, runnerName, workFolder string) (jit string, runnerID int, err error)
 	RemoveRunner(ctx context.Context, runnerID int64) error
@@ -91,8 +92,8 @@ type departedPlace struct {
 //     check.go, outage.go): which machines rest, which macOS VMs each Mac runs, the free
 //     memory and disk readings that gate placement, what each machine's check
 //     says, and GitHub's latest reported status
-//   - reads (reads.go, closedruns.go): what it read from GitHub's API for the
-//     order rules and about quiet runs
+//   - reads (reads.go, closedruns.go, reconcile.go): what it read from GitHub's
+//     API for the order rules, about quiet runs and for missing assignments
 //
 // and, within each placement pass, a snapshot of the places (snapshot.go).
 //
@@ -128,7 +129,10 @@ type Service struct {
 // session closes only once they are done (RemoveSet).
 type liveSet struct {
 	SetClient
-	calls sync.WaitGroup
+	calls               sync.WaitGroup
+	checked             time.Time // last check for a missing assignment
+	nextRuns, otherRuns runPage   // alternate lists, each with its own page
+	messages            uint64    // a message during a check makes its answer stale
 }
 
 // setName names one runner scale set: a target's, for one pool.
@@ -245,7 +249,11 @@ func (s *Service) poke() {
 // AddSet makes a scale set's client available for acquiring and placing.
 func (s *Service) AddSet(target, pool string, c SetClient) {
 	s.mu.Lock()
-	s.sets[setKey(target, pool)] = &liveSet{SetClient: c}
+	s.sets[setKey(target, pool)] = &liveSet{
+		SetClient: c,
+		nextRuns:  runPage{"queued", 1},
+		otherRuns: runPage{"in_progress", 1},
+	}
 	s.mu.Unlock()
 	s.poke()
 }
@@ -291,6 +299,9 @@ func (s *Service) Handle(target, pool string, msg *scaleset.RunnerScaleSetMessag
 	s.mu.Lock()
 	defer s.poke()
 	defer s.mu.Unlock()
+	if ls := s.sets[setKey(target, pool)]; ls != nil {
+		ls.messages++
+	}
 	now := s.now()
 	job := func(m scaleset.JobMessageBase, assigned bool) plan.Job { return jobOf(target, pool, m, assigned, now) }
 	for _, m := range msg.JobAvailableMessages {

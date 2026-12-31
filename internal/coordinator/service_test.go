@@ -76,6 +76,10 @@ type fakeSet struct {
 	refused int
 }
 
+func (f *fakeSet) Statistics(context.Context) (*scaleset.RunnerScaleSetStatistic, error) {
+	return &scaleset.RunnerScaleSetStatistic{}, nil
+}
+
 func (f *fakeSet) AcquireJobs(_ context.Context, ids []int64) ([]int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

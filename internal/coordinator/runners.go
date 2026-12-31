@@ -385,11 +385,12 @@ func (s *Service) recordGiveUpsLocked(idle []idleRunner, answers []giveUpAnswer)
 // saved before its place.json goes. The job it was started for waits again,
 // in line from where it was: GitHub keeps an assigned job assigned to the
 // scale set and sends nothing more, so a job dropped here would never be
-// placed again. A run that could not reach its machine's agent rests the
-// machine, and one whose runner failed to start rests the place
-// (failedstart.go). A departed place's run ran as the setup had the place
-// then; once it is retired the place is forgotten or, where the setup still
-// has it, takes jobs as the setup has it now.
+// placed again. Only a job found by the check for missing assignments is
+// dropped, for that check to find again (requeueLocked). A run that could not
+// reach its machine's agent rests the machine, and one whose runner failed to
+// start rests the place (failedstart.go). A departed place's run ran as the
+// setup had the place then; once it is retired the place is forgotten or,
+// where the setup still has it, takes jobs as the setup has it now.
 func (s *Service) retireLocked(p config.Place) {
 	if d, ok := s.departed[p.ID]; ok {
 		p = d
@@ -421,16 +422,23 @@ func (s *Service) retireLocked(p config.Place) {
 		if _, kept := s.unused[unusedKey(run)]; !kept && run.RunnerID > 0 && !removed {
 			s.unused[unusedKey(run)] = run
 		}
-		for k, a := range s.acquired {
-			if a.startedBy(p.ID, run) {
-				delete(s.acquired, k)
-				s.waiting[k] = a.Job
-				s.Log.Info("the runner ended before its job reached it; the job waits again", "place", p.ID,
-					"repo", a.Job.Repo, "job", a.Job.Name, "runner", run.RunnerName)
-			}
-		}
-		s.saveLocked()
 	}
+	for k, a := range s.acquired {
+		if !a.startedBy(p.ID, run) {
+			continue
+		}
+		delete(s.acquired, k)
+		if run.Started {
+			continue
+		}
+		next := "the job waits again"
+		if !s.requeueLocked(a) {
+			next = "will check GitHub again for the job"
+		}
+		s.Log.Info("the runner ended before its job reached it; "+next, "place", p.ID,
+			"repo", a.Job.Repo, "job", a.Job.Name, "runner", run.RunnerName)
+	}
+	s.saveLocked()
 	if err := s.recordUsage(p, run); err != nil {
 		s.Log.Warn("could not retain resource readings", "place", p.ID, "err", err)
 	}

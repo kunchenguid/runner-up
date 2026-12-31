@@ -8,8 +8,9 @@ import (
 )
 
 // reads is what the coordinator read from GitHub's API: the order rules'
-// pull request labels and top-level workflows, and which quiet runs GitHub
-// has closed (closedruns.go). Only placement passes read, one at a time, and
+// pull request labels and top-level workflows, which quiet runs GitHub has
+// closed (closedruns.go), and when it may next look for a missing assignment
+// (reconcile.go). Only placement passes read, one at a time, and
 // never with mu held.
 type reads struct {
 	// The readers the order rules need, set only when the rules use them.
@@ -19,6 +20,11 @@ type reads struct {
 	// has closed a workflow run, cancelled or finished, and every job of it
 	// with it (closedruns.go).
 	RunReader func(context.Context, string, int64) (bool, error)
+
+	// QueueReader finds a queued job for a set missing an assignment, other
+	// than those whose keys it is given.
+	QueueReader   func(context.Context, string, string, runPage, map[string]bool) (plan.Job, bool, error)
+	nextQueueRead time.Time
 
 	runsChecked  map[workflowRun]time.Time
 	runReads     []time.Time
